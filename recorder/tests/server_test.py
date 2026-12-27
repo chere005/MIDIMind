@@ -146,7 +146,7 @@ try:
 			break
 		time.sleep(0.03)
 	check("one job at a time, in order", most == 1 and jobs[first["id"]]["state"] == "done" and jobs[second["id"]]["state"] == "cancelled")
-	with open(os.path.join(s.video, "calls.txt")) as f:
+	with open(os.path.join(s.box, "calls.txt")) as f:
 		calls = [json.loads(line) for line in f]
 	call = next(c for c in calls if "--full" in c)
 	check("make.py gets only what differs from the defaults", [call[i + 1] for i, a in enumerate(call) if a == "--set"] == ["foot.travel_out=1.2", "style.footwear=sock"]

@@ -1,6 +1,6 @@
 """Stands in for video/make.py in the tests: same options and job.json, no ffmpeg and no Blender.
 
-STUB_SECONDS is how long a render takes. A take folder with a file named take.mid "has MIDI".
+STUB_SECONDS is how long a render takes, STUB_CALLS a file to note every call in. A take folder with a file named take.mid "has MIDI".
 A hover height of 66 fails, of 67 is told that another render is running.
 """
 import argparse
@@ -38,8 +38,9 @@ def leave(code, text):
 
 
 signal.signal(signal.SIGTERM, lambda *a: leave(9, "Stopped."))
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.txt"), "a") as f:
-	f.write(json.dumps(sys.argv[1:]) + "\n")
+if "STUB_CALLS" in os.environ:
+	with open(os.environ["STUB_CALLS"], "a") as f:
+		f.write(json.dumps(sys.argv[1:]) + "\n")
 assert any(n.startswith("take.") for n in os.listdir(args.take))
 note()
 work = os.path.join(args.prepared or args.job, "work")

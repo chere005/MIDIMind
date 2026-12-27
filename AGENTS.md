@@ -1,18 +1,18 @@
 <!-- AgentSuite:reference:begin -->
-Read and follow the shared baseline at `../AgentSuite/AGENTS.md` before working here.
+Read and follow the shared baseline at `~/GIT/AgentSuite/AGENTS.md` before working here.
 If the checkout is elsewhere, locate `AgentSuite/AGENTS.md` beside this repository's main checkout.
 The shared `dtp` and `tdtp` definitions, authorization, and installed result apply in every project and worktree; local lane details do not redefine them.
-@../AgentSuite/AGENTS.md
+@~/GIT/AgentSuite/AGENTS.md
 <!-- AgentSuite:reference:end -->
 
 # MIDIMind
 
 A 12-button MIDI foot controller and the tools around it: firmware, the printed case, and the videos that show it being played.
 
-- Public repository. Nothing tracked may hold a host name, an address, a home folder or a person's name, and no footage, frame, still, sound or timing taken from a filmed take, ever. `recorder/tests/privacy_test.py` checks this; run it before every commit. Takes and everything made from them stay outside the repository.
+- Public repository. Nothing tracked may hold a host name, an address, a home folder or a person's name, and no footage, frame, still, sound or timing taken from a filmed take, ever. `recorder/tests/privacy_test.py` checks for host names, private addresses, home folders, file shares, filmed or take-derived files, anything else that is not text, and PNG and JSON files it does not list (every other picture that is not text is refused; an SVG is text and is not listed), in the folder and in what is staged; run it before every commit. It cannot recognise a person's name: that is up to whoever writes. Takes and everything made from them stay outside the repository.
 - Test data and examples are invented: round numbers that match no real take.
 - `firmware/esp32` and `firmware/due`: the same circuit (12 buttons in 3 rows of 4, an LED over each, two 74HC595s) for an ESP32 DevKitC and an Arduino Due. PlatformIO projects; `diagram.json` runs in the Wokwi simulator. Wokwi has no Due, so `firmware/due` also builds the same sketch for a Mega (`mega_sim`) with the same pin numbers. The pin table at the top of each `src/main.cpp` and the wiring in `diagram.json` must always match.
-- `hardware/p1s`: the project box and pad for a Bambu Lab P1S, written by Python (build123d) as STEP and as a Bambu Studio project. The `check_*.py` scripts measure the exported files; run them after any change to `make_*.py`. `sliced/` is output and stays out of Git. A new `p1s-box.3mf` or picture fails the privacy test until its hash is entered there on purpose.
+- `hardware/p1s`: the project box and pad for a Bambu Lab P1S, written by Python (build123d) as STEP and as a Bambu Studio project. The `check_*.py` scripts measure the exported files; run them after any change to `make_*.py`. `sliced/` is output and stays out of Git. A new or changed PNG, also one inside `p1s-box.3mf`, fails the privacy test until its hash is entered there on purpose, and every other picture that is not text fails; an SVG is text and is not listed.
 - `video`: turns a filmed take of a foot on a controller into a cartoon animation in time with it (Blender 5.x, ffmpeg). `video/make.py` does it in one command, each run in its own job folder; `video/README.md` has the steps.
 - `recorder`: the page that records camera, microphone and MIDI together and files the take, and the Studio page (`/studio`) that renders a take in the browser. It needs `RECORDER_ROOT`, a takes folder outside this repository.
 - `skills/midimind-video`: how an agent makes one of these videos.

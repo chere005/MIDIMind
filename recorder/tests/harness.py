@@ -37,7 +37,7 @@ class Server:
 		self.log = open(os.path.join(self.box, "server.log"), "w+")
 		self.child = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "recorder.py")], stdout=self.log, stderr=self.log,
 			env=dict(os.environ, RECORDER_ROOT=self.root, RECORDER_PORT=str(self.port), MIDIMIND_VIDEO=self.video,
-				MIDIMIND_CACHE=self.cache, MIDIMIND_PYTHON=sys.executable, PYTHONDONTWRITEBYTECODE="1", **env))
+				MIDIMIND_CACHE=self.cache, MIDIMIND_PYTHON=sys.executable, PYTHONDONTWRITEBYTECODE="1", STUB_CALLS=os.path.join(self.box, "calls.txt"), **env))
 		for _ in range(100):
 			try:
 				self.get("/api/projects")

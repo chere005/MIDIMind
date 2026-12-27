@@ -42,30 +42,73 @@ node_modules/
 *.[mM][iI][dD]
 *.[mM][iI][dD][iI]
 *.[mM][iI][dD][iI].[jJ][sS][oO][nN]
+*.[fF][lL][vV]
+*.[mM][xX][fF]
+*.[hH]264
+*.[hH][eE][vV][cC]
+*.[dD][vV]
+*.[rR][mM]
+*.[aA][mM][rR]
+*.[aA][cC]3
+*.[jJ][xX][lL]
+*.[jJ][pP]2
+*.[rR][wW]2
+*.[oO][rR][fF]
+*.[rR][aA][fF]
+*.[pP][sS][dD]
+*.[pP][pP][mM]
+*.[tT][gG][aA]
+*.[iI][cC][oO]
+*.[tT][aA][rR]
+*.[tT][gG][zZ]
+*.7[zZ]
+*.[nN][pP][yY]
+*.[mM]2[tT][sS]
+*.[jJ][fF][iI][fF]
+*.[jJ][pP][eE]
+*.[cC][rR]2
+*.[cC][rR]3
+*.[nN][eE][fF]
+*.[aA][rR][wW]
+*.3[gG]2
+*.[oO][gG][vV]
 *.part
 *.blend
 *.blend1
-take.json
-takes/
-renders/
+
+# Copies that editors and tools leave behind
+*~
+*.bak
+*.orig
+*.old
+*.tmp
+*.swp
+*.[jJ][sS][oO][nN].*
+
+# Measured from a take, whatever folder it is in (*.sample.json and *.example.json are made up)
+[tT][aA][kK][eE].[jJ][sS][oO][nN]
+[pP][rR][eE][sS][sS][eE][sS].[jJ][sS][oO][nN]
+[gG][iI][vV][eE][nN].[jJ][sS][oO][nN]
+[pP][aA][rR][aA][mM][sS].[jJ][sS][oO][nN]
+[jJ][oO][bB].[jJ][sS][oO][nN]
+[cC][aA][mM][eE][rR][aA].[jJ][sS][oO][nN]
+[pP][lL][aA][tT][eE]_[pP][oO][iI][nN][tT][sS].[jJ][sS][oO][nN]
+[cC][lL][iI][cC][kK][sS].[jJ][sS][oO][nN]
+[pP][rR][oO][pP][oO][sS][eE][dD].[jJ][sS][oO][nN]
+[fF][oO][oO][tT]-[tT][iI][mM][eE][sS].[jJ][sS][oO][nN]
+[mM][iI][dD][iI]-[rR][eE][pP][oO][rR][tT].[jJ][sS][oO][nN]
+*[eE][vV][eE][nN][tT][sS]*.[jJ][sS][oO][nN]
+!*.sample.json
+!*.example.json
+
+# Takes, and what the tools make of them
+[tT][aA][kK][eE][sS]/
+[rR][eE][nN][dD][eE][rR][sS]/
 **/work/
 **/out/
 **/input/*
 !video/input/.gitkeep
 **/jobs/
-
-# Measured from a take, whatever folder it is in (*.sample.json and *.example.json are made up)
-events.json
-presses.json
-given.json
-params.json
-job.json
-camera.json
-plate_points.json
-clicks.json
-proposed.json
-foot-times.json
-midi-report.json
 
 # Pictures: only these, by name; recorder/tests/privacy_test.py holds their hashes
 *.[pP][nN][gG]
@@ -88,6 +131,7 @@ hardware/p1s/sliced/
 
 # Editors and operating systems
 .vscode/
+.claude/worktrees/
 .DS_Store
 ._*
 Thumbs.db

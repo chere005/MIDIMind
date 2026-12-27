@@ -41,7 +41,7 @@ choose one for each player to compare them.
 
 Renders wait in one queue and are made one at a time by `video/make.py`. The server copies the
 take to a cache folder first and copies the video back afterwards, because on macOS a program the
-server starts may not be allowed to read a shared drive. The cache can be deleted at any time;
+server starts may not be allowed to read the takes folder. The cache can be deleted at any time;
 takes nobody has worked on for two weeks are dropped from it.
 
 "Time to reach the button" and "Pull back when the gap is longer than" only show where the foot's
