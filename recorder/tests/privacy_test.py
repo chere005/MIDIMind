@@ -153,11 +153,26 @@ def git(repo, *words, env=None, **more):
 	return subprocess.run(["git", "-C", repo, *words], check=True, capture_output=True, env=env, **more).stdout
 
 
+def say(line):
+	"""Print, also where a name cannot be shown, and where there is no output at all."""
+	code = getattr(sys.stdout, "encoding", None) or "utf-8"
+	print(line.encode(code, "backslashreplace").decode(code))
+
+
 def environment(repo):
-	"""What Git is started with. A hook of another repository sets GIT_DIR, and then Git would answer for that one."""
-	clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-	here, own = (subprocess.run(["git", "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, env=env).stdout for env in (os.environ, clean))
-	return dict(os.environ) if here == own else clean
+	"""What Git is started with. A hook of another repository sets GIT_* variables, and then Git would answer for that one."""
+	given = dict(os.environ)
+	clean = {k: v for k, v in given.items() if not k.startswith("GIT_")}
+	here, own = ([os.fsdecode(subprocess.run(["git", "-C", repo, "rev-parse", what], capture_output=True, env=env).stdout.rstrip(b"\r\n"))
+		for what in ("--show-toplevel", "--absolute-git-dir")] for env in (given, clean))
+	if here != own:
+		return clean
+	if "GIT_INDEX_FILE" in given:  # "git commit -a" and "git commit <path>" have one of their own, in the repository's own folder
+		index, folder = os.path.realpath(os.path.join(own[0], given["GIT_INDEX_FILE"])), os.path.join(os.path.realpath(own[1]), "")
+		inside = index.startswith(folder) and index[len(folder):].split(os.sep)[0] not in ("worktrees", "modules")  # those belong to other checkouts
+		if not inside or not os.path.isfile(index):
+			return clean
+	return given
 
 
 def staged(repo, env):
@@ -223,14 +238,24 @@ def misses():
 		expect("another checkout in the folder")
 		put("a", b"\0\0\0\x20ftypisom")
 		expect("a new clip", ("a:", False))
+		os.environ["GIT_WORK_TREE"] = os.path.join(box, "inside")
+		expect("a new clip, with GIT_WORK_TREE from elsewhere", ("a:", False))
+		del os.environ["GIT_WORK_TREE"]
 		git(box, "add", "a")
 		os.remove(os.path.join(box, "a"))
 		expect("a clip staged and deleted", ("a:", True))
-		os.environ["GIT_DIR"] = os.path.join(box, "inside", ".git")
-		expect("a clip staged, in a hook of another repository", ("a:", True))
-		del os.environ["GIT_DIR"]
-		git(box, "rm", "-q", "--cached", "a")
+		git(os.path.join(box, "inside"), "add", "a.txt")
+		for name, value in (("GIT_DIR", "inside/.git"), ("GIT_INDEX_FILE", "inside/.git/index"), ("GIT_INDEX_FILE", "inside/.git/none"), ("GIT_INDEX_FILE", ".git/none"), ("GIT_WORK_TREE", "inside")):
+			os.environ[name] = os.path.join(box, *value.split("/"))
+			expect("a clip staged, with %s=%s from elsewhere" % (name, value), ("a:", True))
+			del os.environ[name]
+		os.rename(os.path.join(box, ".git", "index"), os.path.join(box, ".git", "next-index-1.lock"))
 		expect("a clip taken out again")
+		os.environ["GIT_INDEX_FILE"] = os.path.join(box, ".git", "next-index-1.lock")
+		expect("a clip in the index of a commit under way", ("a:", True))
+		os.environ["GIT_INDEX_FILE"] = os.path.join(".git", "next-index-1.lock")
+		expect("the same, named from the top of the checkout", ("a:", True))
+		del os.environ["GIT_INDEX_FILE"]
 		put("b", b"at 192." b"168.1.2")
 		git(box, "add", "b")
 		put("b", b"fine")
@@ -273,14 +298,13 @@ good = [("a.txt", b"plain text\r\n"), ("a.txt", "\ufeff\u00e9 \u2192".encode()),
 	("a.py", b"Path.home() / 'x'"), ("a.py", b"self.home = cfg.internal(app.lan, site.home)\n\tself.home\n"), ("a.py", b"@app.home\ndef home(): pass"), ("a.py", b"root = self.home if page.internal else nav.home"), ("a.py", rb"join(root, '\\Scripts\\python.exe')"), ("a.py", rb"re.match(r'\\d+\\w', x)"), ("a.py", rb"run .venv\\Scripts\\python.exe in D:\\work\\here"), ("a.md", b"https://recorder.example.lan:8444"), ("a.env", b"HOST=recorder.example.lan\nhost: \"recorder.example.lan\",\nrecorder.example.lan\n"), ("a.py", b"root = self.home\n"), ("Caddyfile", b"remote_ip fe80::/10 fc00::/7 ::1"), (BOX, zipped("3D/3dmodel.model", b"<model/>"))]
 wrong = ["the check missed a sample: %s %r" % (n, data[:40]) for n, data in bad if not find(n, data)] + ["something harmless was refused: %s" % line for s in good for line in find(*s)]
 
-sys.stdout.reconfigure(errors="backslashreplace")  # a name the console cannot show must not stop the report
 if environment(REPO) != dict(os.environ):
-	print("GIT_* variables of another repository are set; they are left out.")
+	say("GIT_* variables of another repository are set; they are left out.")
 count, lines = look(REPO)
 for name in [n for n in os.environ if n.startswith("GIT_")]:  # a hook's settings would lead away from the small repository
 	del os.environ[name]
 wrong += lines + ["the check fails on %s" % m for m in misses()]
 for line in wrong:
-	print("FAIL  " + line)
-print("%d files looked at, %d problems" % (count, len(wrong)))
+	say("FAIL  " + line)
+say("%d files looked at, %d problems" % (count, len(wrong)))
 sys.exit(1 if wrong or not count else 0)
