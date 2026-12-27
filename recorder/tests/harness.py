@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
@@ -37,7 +38,7 @@ class Server:
 		self.log = open(os.path.join(self.box, "server.log"), "w+")
 		self.child = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "recorder.py")], stdout=self.log, stderr=self.log,
 			env=dict(os.environ, RECORDER_ROOT=self.root, RECORDER_PORT=str(self.port), MIDIMIND_VIDEO=self.video,
-				MIDIMIND_CACHE=self.cache, MIDIMIND_PYTHON=sys.executable, PYTHONDONTWRITEBYTECODE="1", STUB_CALLS=os.path.join(self.box, "calls.txt"), **env))
+				MIDIMIND_CACHE=self.cache, MIDIMIND_PYTHON=sys.executable, PYTHONDONTWRITEBYTECODE="1", STUB_CALLS=os.path.join(self.box, "calls.txt"), **env), creationflags=NO_WINDOW)
 		for _ in range(100):
 			try:
 				self.get("/api/projects")

@@ -18,5 +18,6 @@ A 12-button MIDI foot controller and the tools around it: firmware, the printed 
 - `skills/midimind-video`: how an agent makes one of these videos.
 - One render at a time on any machine: Blender renders are heavy builds. Check that none is running before starting one.
 - Stop a test server or render only by its exact process id, never by name or pattern.
-- Checks: `video/tests/selftest.py` and `make_test.py` with the video environment; `recorder/tests/server_test.py`, `studio_test.py`, `browser_test.py` and `privacy_test.py` with the recorder environment; `pio run` in each firmware folder (`-e due` and `-e mega_sim` for the Due); the `check_*.py` scripts in `hardware/p1s`.
+- Every process a script starts is started with `creationflags=NO_WINDOW`, because on Windows a console program started from a parent without a console opens a window for each call. `recorder/tests/windows_test.py` checks it.
+- Checks: `video/tests/selftest.py` and `make_test.py` with the video environment; `recorder/tests/server_test.py`, `studio_test.py`, `browser_test.py`, `privacy_test.py` and `windows_test.py` with the recorder environment; `pio run` in each firmware folder (`-e due` and `-e mega_sim` for the Due); the `check_*.py` scripts in `hardware/p1s`.
 - Icons: `assets/icons/` is drawn from `assets/logo.svg` by `node ../MindSuite/tools/make-app-icons.mjs --svg assets/logo.svg --out assets/icons`; rerun it whenever the mark changes.

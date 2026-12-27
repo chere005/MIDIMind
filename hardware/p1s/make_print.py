@@ -22,6 +22,7 @@ from build123d import Axis, export_stl
 
 import make_box
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "p1s-box.3mf"
 SLICED = HERE / "sliced"
@@ -77,7 +78,7 @@ def write_preset(folder, kind, name, **extra):
 def studio(outdir, *args):
     """Run the Bambu Studio CLI. It is a GUI program, so it prints nothing; result.json has the outcome."""
     run = subprocess.run([str(EXE), *args, "--arrange", "0", "--orient", "0", "--outputdir", str(outdir)],
-                         stdin=subprocess.DEVNULL, capture_output=True)
+                         stdin=subprocess.DEVNULL, capture_output=True, creationflags=NO_WINDOW)
     result = outdir / "result.json"
     text = result.read_text("utf-8") if result.exists() else "no result.json"
     if run.returncode:

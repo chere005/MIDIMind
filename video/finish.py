@@ -21,10 +21,12 @@ import wave
 
 import footlib as F
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
+
 
 def run(cmd):
 	print(" ".join(cmd))
-	subprocess.run(cmd, check=True)
+	subprocess.run(cmd, check=True, creationflags=NO_WINDOW)
 
 
 def synth_clicks(events, out, seconds, rate=48000):

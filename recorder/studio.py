@@ -23,6 +23,7 @@ import subprocess
 import threading
 import time
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 RENDER_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?$")
 TAKE_FILE = re.compile(r"^take\.(webm|mp4|mkv|mov|mid|json)$")
 VIDEO_FILE = re.compile(r"^take\.(webm|mp4|mkv|mov)$")
@@ -375,7 +376,7 @@ class Studio:
 				if job["cancel"]:
 					return 1
 				# Its own process group: a signal meant for the server is passed on by close(), once.
-				job["child"] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+				job["child"] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, creationflags=NO_WINDOW)
 				job["state"] = "running"
 			asked = None
 			while True:

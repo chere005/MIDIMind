@@ -43,6 +43,7 @@ import time
 
 import footlib as F
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 NEEDS_EVENTS, BUSY, BAD, PREPARE, FOLLOW, RENDER, FINISH, STOPPED = 2, 3, 4, 5, 6, 7, 8, 9
 VIDEO = re.compile(r"^take\.(mov|mp4|m4v|mkv|webm)$", re.I)
 MIDI = re.compile(r"^take\.midi?$", re.I)
@@ -135,7 +136,7 @@ def cache_dir():
 def blender_renders(listing=None):
 	"""Process ids of Blenders running a build.py (not of shells that merely mention one)."""
 	if listing is None:
-		listing = subprocess.run(["pgrep", "-fl", "Blender.*build.py"], capture_output=True, text=True).stdout
+		listing = subprocess.run(["pgrep", "-fl", "Blender.*build.py"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
 	out = []
 	for line in listing.splitlines():
 		pid, _, command = line.strip().partition(" ")
@@ -218,7 +219,7 @@ class Job:
 		with open(self.log, "ab") as out:
 			start = out.tell()
 			# Its own process group, so that stopping it also stops the programs it started.
-			child = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+			child = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, start_new_session=True, creationflags=NO_WINDOW)
 			try:
 				while True:
 					try:

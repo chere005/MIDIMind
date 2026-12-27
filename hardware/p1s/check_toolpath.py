@@ -27,6 +27,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 HERE = Path(__file__).resolve().parent
 SLICED = HERE / "sliced"
 PROJECT = HERE / "p1s-box.3mf"
@@ -820,7 +821,7 @@ def reslice(delivered):
         shutil.copyfile(PROJECT, src)
         run = subprocess.run([str(EXE), "--slice", "0", "--arrange", "0", "--orient", "0", "--outputdir", str(out),
                               "--export-3mf", "out.gcode.3mf", str(src)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, timeout=900, creationflags=0x08000000)
+                             stderr=subprocess.DEVNULL, timeout=900, creationflags=NO_WINDOW)
         result = json.loads((out / "result.json").read_text("utf-8")) if (out / "result.json").exists() else {}
         ok = run.returncode == 0 and result.get("return_code") == 0
         check(ok, "re-slice of p1s-box.3mf", f"Bambu Studio CLI exit code {run.returncode}, result.json return_code "

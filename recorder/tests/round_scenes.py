@@ -10,11 +10,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Server
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
+
 for sig in (signal.SIGINT, signal.SIGTERM):  # also when started in the background, where Ctrl-C is off
 	signal.signal(sig, signal.default_int_handler)
 server = Server(STUB_SECONDS="0.1")
 try:
-	subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=gray:size=640x360:rate=5:duration=12", "-c:v", "libvpx", os.path.join(server.box, "take.webm")], check=True)
+	subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=gray:size=640x360:rate=5:duration=12", "-c:v", "libvpx", os.path.join(server.box, "take.webm")], check=True, creationflags=NO_WINDOW)
 	os.makedirs(os.path.join(server.root, "empty"))
 	for project in ("new", "done"):
 		folder = os.path.join(server.root, project, "2026-01-01-120000")

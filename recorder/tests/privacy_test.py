@@ -19,6 +19,7 @@ import tempfile
 import warnings
 import zipfile
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 HOST = r"[\w.-]*\w\.(lan|home(\.arpa)?|internal)(?!\.?\w|-)"
 PATTERNS = {
@@ -150,7 +151,7 @@ def find(name, data):
 
 
 def git(repo, *words, env=None, **more):
-	return subprocess.run(["git", "-C", repo, *words], check=True, capture_output=True, env=env, **more).stdout
+	return subprocess.run(["git", "-C", repo, *words], check=True, capture_output=True, env=env, creationflags=NO_WINDOW, **more).stdout
 
 
 def say(line):
@@ -163,7 +164,7 @@ def environment(repo):
 	"""What Git is started with. A hook of another repository sets GIT_* variables, and then Git would answer for that one."""
 	given = dict(os.environ)
 	clean = {k: v for k, v in given.items() if not k.startswith("GIT_")}
-	here, own = ([os.fsdecode(subprocess.run(["git", "-C", repo, "rev-parse", what], capture_output=True, env=env).stdout.rstrip(b"\r\n"))
+	here, own = ([os.fsdecode(subprocess.run(["git", "-C", repo, "rev-parse", what], capture_output=True, env=env, creationflags=NO_WINDOW).stdout.rstrip(b"\r\n"))
 		for what in ("--show-toplevel", "--absolute-git-dir")] for env in (given, clean))
 	if here != own:
 		return clean

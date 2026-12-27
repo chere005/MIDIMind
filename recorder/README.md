@@ -106,6 +106,7 @@ The program that runs `recorder.py` is the one that must be allowed to read the 
 
 	python3 tests/server_test.py                  the server, with a stand-in for the renderer
 	python3 tests/privacy_test.py                 nothing private or filmed is in Git
+	python3 tests/windows_test.py                 no script opens a console window on Windows
 	.venv/bin/python tests/studio_test.py         the Studio in a headless browser (needs ffmpeg)
 	.venv/bin/python tests/browser_test.py        records a take with a fake camera
 

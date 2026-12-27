@@ -9,6 +9,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import HERE, REPO, Server
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 failures = []
 
 
@@ -36,7 +37,7 @@ check("every colour a page uses exists", used - {"ring"} <= set(want["light"]), 
 # ---- where takes may go
 def start(**env):
 	clean = {k: v for k, v in os.environ.items() if not k.startswith("RECORDER_")}
-	r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "recorder.py")], env=dict(clean, RECORDER_PORT="1", **env), capture_output=True, text=True, timeout=20)
+	r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "recorder.py")], env=dict(clean, RECORDER_PORT="1", **env), capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
 	return r.returncode, r.stderr.strip()
 
 
@@ -203,7 +204,7 @@ try:
 finally:
 	stub = os.path.join(s.video, "make.py")
 	code = s.close()
-left = subprocess.run(["pgrep", "-f", stub], capture_output=True, text=True).stdout.split()
+left = subprocess.run(["pgrep", "-f", stub], capture_output=True, text=True, creationflags=NO_WINDOW).stdout.split()
 check("stopping the server stops its render", code == 0 and not left, (code, left))
 check("the server logged no errors", "Traceback" not in log and "error:" not in log, log)
 

@@ -28,6 +28,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "p1s-box.3mf"
 SLICED = HERE / "sliced"
@@ -185,7 +186,7 @@ def studio(outdir, *args):
     """Run the Bambu Studio CLI headless (always with explicit arguments). Returns (exit code, result.json or None)."""
     outdir.mkdir(parents=True, exist_ok=True)
     run = subprocess.run([str(EXE), *args, "--arrange", "0", "--orient", "0", "--outputdir", str(outdir)],
-                         stdin=subprocess.DEVNULL, capture_output=True, cwd=str(outdir), timeout=1800)
+                         stdin=subprocess.DEVNULL, capture_output=True, cwd=str(outdir), timeout=1800, creationflags=NO_WINDOW)
     result = outdir / "result.json"
     return run.returncode, (json.loads(result.read_text("utf-8")) if result.exists() else None)
 

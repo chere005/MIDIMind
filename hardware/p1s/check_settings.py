@@ -32,6 +32,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "p1s-box.3mf"
 SLICED = HERE / "sliced"
@@ -320,7 +321,7 @@ def reference(presets):
             [str(EXE), "--load-settings", f"{files['machine']};{files['process']}", "--load-filaments",
              str(files["filament"]), "--slice", "0", "--export-3mf", "reference.3mf", "--outputdir", str(work),
              str(work / "cube.stl")],
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=SLICER_TIMEOUT, cwd=str(work))
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=SLICER_TIMEOUT, cwd=str(work), creationflags=NO_WINDOW)
         if run.returncode or not (work / "reference.3mf").exists() or not (work / "plate_1.gcode").exists():
             return None, None, f"slicer exit code {run.returncode}, files {sorted(os.listdir(work))}"
         with zipfile.ZipFile(work / "reference.3mf") as z:

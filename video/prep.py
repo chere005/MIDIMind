@@ -27,10 +27,12 @@ import numpy as np
 
 import footlib as F
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
+
 
 def run(cmd):
 	print(" ".join(cmd))
-	subprocess.run(cmd, check=True)
+	subprocess.run(cmd, check=True, creationflags=NO_WINDOW)
 
 
 def first(folder, stem, exts):
@@ -42,7 +44,7 @@ def first(folder, stem, exts):
 
 def probe(p):
 	out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", p],
-		check=True, capture_output=True, text=True).stdout
+		check=True, capture_output=True, text=True, creationflags=NO_WINDOW).stdout
 	s = json.loads(out)["streams"][0]
 	rotation = 0
 	for side in s.get("side_data_list", []):
@@ -57,11 +59,11 @@ def probe(p):
 
 def has_sound(p):
 	return bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", p],
-		check=True, capture_output=True, text=True).stdout.strip())
+		check=True, capture_output=True, text=True, creationflags=NO_WINDOW).stdout.strip())
 
 
 def has_filter(name):
-	out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
+	out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
 	return any(line.split()[1:2] == [name] for line in out.splitlines() if len(line.split()) > 2)
 
 
