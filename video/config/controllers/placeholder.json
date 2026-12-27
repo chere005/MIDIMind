@@ -1,0 +1,10 @@
+{
+	"name": "Placeholder (4 buttons)",
+	"body": {"w": 400, "d": 150, "h": 45, "bevel": 6, "color": "#2B2D33"},
+	"buttons": [
+		{"id": 1, "x": 60, "y": 100, "diameter": 24, "height": 14, "travel": 3, "label": "A", "led": {"x": 60, "y": 60, "color": "#35D07F"}, "mode": "momentary"},
+		{"id": 2, "x": 153, "y": 100, "diameter": 24, "height": 14, "travel": 3, "label": "B", "led": {"x": 153, "y": 60, "color": "#35D07F"}, "mode": "momentary"},
+		{"id": 3, "x": 247, "y": 100, "diameter": 24, "height": 14, "travel": 3, "label": "C", "led": {"x": 247, "y": 60, "color": "#35D07F"}, "mode": "momentary"},
+		{"id": 4, "x": 340, "y": 100, "diameter": 24, "height": 14, "travel": 3, "label": "D", "led": {"x": 340, "y": 60, "color": "#35D07F"}, "mode": "momentary"}
+	]
+}

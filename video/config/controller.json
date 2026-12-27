@@ -1,0 +1,377 @@
+{
+	"name": "Line 6 FBV Shortboard MkII (LoopMind preset)",
+	"note": "MIDI is LoopMind's FBV preset: every switch sends CC on channel 1, 127 on press and 0 on release. The switch grid (5 columns, 3 rows, display at the back right, pedal on the right) is how LoopMind models the board; the millimetres are estimates until measured from a photo.",
+	"body": {
+		"w": 521,
+		"d": 235,
+		"h": 50,
+		"bevel": 8,
+		"color": "#23252B"
+	},
+	"foot": {
+		"pitch": 24
+	},
+	"view": {
+		"side": "player"
+	},
+	"extras": [
+		{
+			"type": "box",
+			"x": 319,
+			"y": 44,
+			"w": 118,
+			"d": 40,
+			"h": 3,
+			"color": "#0E1014"
+		},
+		{
+			"type": "pedal",
+			"x": 462,
+			"y": 118,
+			"w": 92,
+			"d": 212,
+			"h": 40,
+			"tilt": 9
+		}
+	],
+	"buttons": [
+		{
+			"id": 1,
+			"x": 124,
+			"y": 44,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "FUNC 1",
+			"label_size": 7,
+			"led": {
+				"x": 124,
+				"y": 19,
+				"color": "#F2B33D",
+				"diameter": 7
+			},
+			"label_at": [
+				124,
+				68
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 20,
+				"channel": 1
+			}
+		},
+		{
+			"id": 2,
+			"x": 202,
+			"y": 44,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "FUNC 2",
+			"label_size": 7,
+			"led": {
+				"x": 202,
+				"y": 19,
+				"color": "#F2B33D",
+				"diameter": 7
+			},
+			"label_at": [
+				202,
+				68
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 21,
+				"channel": 1
+			}
+		},
+		{
+			"id": 3,
+			"x": 46,
+			"y": 44,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "BANK UP",
+			"label_size": 7,
+			"led": {
+				"x": 46,
+				"y": 19,
+				"color": "#F2B33D",
+				"diameter": 7
+			},
+			"label_at": [
+				46,
+				68
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 22,
+				"channel": 1
+			}
+		},
+		{
+			"id": 4,
+			"x": 46,
+			"y": 116,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "BANK DOWN",
+			"label_size": 7,
+			"led": {
+				"x": 46,
+				"y": 91,
+				"color": "#F2B33D",
+				"diameter": 7
+			},
+			"label_at": [
+				46,
+				140
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 23,
+				"channel": 1
+			}
+		},
+		{
+			"id": 5,
+			"x": 124,
+			"y": 116,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "STOMP",
+			"label_size": 7,
+			"led": {
+				"x": 124,
+				"y": 91,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				124,
+				140
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 24,
+				"channel": 1
+			}
+		},
+		{
+			"id": 6,
+			"x": 202,
+			"y": 116,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "MOD",
+			"label_size": 7,
+			"led": {
+				"x": 202,
+				"y": 91,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				202,
+				140
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 25,
+				"channel": 1
+			}
+		},
+		{
+			"id": 7,
+			"x": 280,
+			"y": 116,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "DELAY",
+			"label_size": 7,
+			"led": {
+				"x": 280,
+				"y": 91,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				280,
+				140
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 26,
+				"channel": 1
+			}
+		},
+		{
+			"id": 8,
+			"x": 358,
+			"y": 116,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "REVERB",
+			"label_size": 7,
+			"led": {
+				"x": 358,
+				"y": 91,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				358,
+				140
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 27,
+				"channel": 1
+			}
+		},
+		{
+			"id": 9,
+			"x": 46,
+			"y": 190,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "A",
+			"label_size": 7,
+			"led": {
+				"x": 46,
+				"y": 165,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				46,
+				214
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 28,
+				"channel": 1
+			}
+		},
+		{
+			"id": 10,
+			"x": 124,
+			"y": 190,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "B",
+			"label_size": 7,
+			"led": {
+				"x": 124,
+				"y": 165,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				124,
+				214
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 29,
+				"channel": 1
+			}
+		},
+		{
+			"id": 11,
+			"x": 202,
+			"y": 190,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "C",
+			"label_size": 7,
+			"led": {
+				"x": 202,
+				"y": 165,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				202,
+				214
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 30,
+				"channel": 1
+			}
+		},
+		{
+			"id": 12,
+			"x": 280,
+			"y": 190,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "D",
+			"label_size": 7,
+			"led": {
+				"x": 280,
+				"y": 165,
+				"color": "#FF4B3E",
+				"diameter": 7
+			},
+			"label_at": [
+				280,
+				214
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 31,
+				"channel": 1
+			}
+		},
+		{
+			"id": 13,
+			"x": 358,
+			"y": 190,
+			"diameter": 20,
+			"height": 12,
+			"travel": 2.5,
+			"label": "TAP",
+			"label_size": 7,
+			"led": {
+				"x": 358,
+				"y": 165,
+				"color": "#35D07F",
+				"diameter": 7
+			},
+			"label_at": [
+				358,
+				214
+			],
+			"mode": "momentary",
+			"midi": {
+				"type": "cc",
+				"number": 32,
+				"channel": 1
+			}
+		}
+	]
+}

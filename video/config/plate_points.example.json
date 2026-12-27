@@ -1,0 +1,61 @@
+{
+	"image": "work/plate.png",
+	"points": [
+		{
+			"ref": "corner:back-left",
+			"px": [
+				1460,
+				800
+			]
+		},
+		{
+			"ref": "corner:back-right",
+			"px": [
+				560,
+				410
+			]
+		},
+		{
+			"ref": "corner:front-right",
+			"px": [
+				780,
+				260
+			]
+		},
+		{
+			"ref": "corner:front-left",
+			"px": [
+				1630,
+				560
+			]
+		},
+		{
+			"ref": "button:1",
+			"px": [
+				1430,
+				550
+			]
+		},
+		{
+			"ref": "button:2",
+			"px": [
+				1210,
+				460
+			]
+		},
+		{
+			"ref": "button:3",
+			"px": [
+				1000,
+				390
+			]
+		},
+		{
+			"ref": "button:4",
+			"px": [
+				820,
+				320
+			]
+		}
+	]
+}

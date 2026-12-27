@@ -1,0 +1,19 @@
+# HTTPS in front of recorder.py, so a browser on the LAN will let the page use the camera.
+# RECORDER_SITE is this computer's own address on the LAN, e.g. https://recorder.example.lan:8444
+# The certificate is Caddy's own; no admin port and no port 80, so it can run beside another Caddy.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+{$RECORDER_SITE:https://recorder.example.lan:8444}, https://localhost:8444 {
+	tls internal
+	@outside not remote_ip private_ranges fe80::/10
+	respond @outside 403
+	header Referrer-Policy no-referrer
+	request_body {
+		max_size 8GB
+	}
+	reverse_proxy 127.0.0.1:8771
+}

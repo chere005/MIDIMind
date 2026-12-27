@@ -1,0 +1,6 @@
+.venv/
+work/
+out/
+input/*
+!input/.gitkeep
+__pycache__/

@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorder</title>
+<link rel="icon" href="/favicon-32.png" sizes="32x32"><link rel="icon" href="/favicon-16.png" sizes="16x16"><link rel="apple-touch-icon" href="/apple-touch-icon-180.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+	main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; max-width: 1400px; margin: 0 auto; padding: 14px 20px 20px; }
+	@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+	.frame { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+	.frame video { width: 100%; height: 100%; object-fit: contain; }
+	#badge { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; font-variant-numeric: tabular-nums; font-weight: 600; }
+	#badge i { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); animation: blink 1s steps(2) infinite; }
+	@keyframes blink { 50% { opacity: .25; } }
+	#notice { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; color: #d5d6d8; }
+	.row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+	.row > label { width: 44px; color: var(--text-muted); font-size: 13px; }
+	.row .bar { flex: 1; }
+	#level { background: var(--green); }
+	#midiLast { flex: 1; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#go { margin-top: 18px; }
+	#go.on { background: var(--text-muted); }
+	#status { margin-top: 12px; min-height: 22px; overflow-wrap: anywhere; }
+	#progress { margin-top: 8px; }
+	#after { margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+	#playback { width: 100%; margin-top: 14px; border-radius: 10px; }
+	aside { align-self: start; }
+	#midiList li, #takes li { padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+	#midiList li:first-child, #takes li:first-child { border-top: 0; }
+	#midiList b { width: 9px; height: 9px; border-radius: 50%; background: var(--border); flex: none; }
+	#midiList b.hit { background: var(--green); }
+	#takes a { min-width: 0; overflow-wrap: anywhere; }
+	#takes span { color: var(--text-muted); margin-left: auto; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header class="top"><img src="/logo.svg" alt=""><b>MIDIMind</b><nav><a href="/" aria-current="page">Recorder</a><a href="/studio" id="toStudio">Studio</a></nav></header>
+<main>
+	<section>
+		<div class="frame">
+			<video id="preview" autoplay muted playsinline></video>
+			<div id="badge" hidden><i></i><span id="clock">0:00</span></div>
+			<div id="notice">Opening the camera…</div>
+		</div>
+		<div class="row"><label>Mic</label><div class="bar"><i id="level"></i></div></div>
+		<div class="row"><label>MIDI</label><div id="midiLast">…</div></div>
+		<button id="go" class="primary" disabled>Record</button>
+		<div id="status"></div>
+		<div id="progress" class="bar" hidden><i></i></div>
+		<div id="after" hidden>
+			<button id="retry">Try the upload again</button>
+			<a class="button" id="saveVideo">Save the video here</a>
+			<a class="button" id="saveMidi">Save the MIDI here</a>
+		</div>
+		<video id="playback" controls playsinline hidden></video>
+	</section>
+	<aside class="panel">
+		<label for="project">Project</label>
+		<input id="project" list="projects" placeholder="demo" autocomplete="off" spellcheck="false">
+		<datalist id="projects"></datalist>
+		<label for="name">Take name (optional)</label>
+		<input id="name" placeholder="first try" autocomplete="off">
+		<label for="camera">Camera</label>
+		<select id="camera"></select>
+		<label for="mic">Microphone</label>
+		<select id="mic"></select>
+		<label for="size">Size</label>
+		<select id="size"><option value="1920x1080">1080p</option><option value="1280x720">720p</option></select>
+		<div class="hint" id="actual"></div>
+		<label>MIDI inputs</label>
+		<ul id="midiList"></ul>
+		<div class="hint" id="midiState"></div>
+		<button id="midiAsk" hidden>Allow MIDI</button>
+		<label>Takes in this project</label>
+		<ul id="takes"></ul>
+		<div class="hint" id="where"></div>
+	</aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const keep = {
+	get(k, d) { try { const v = localStorage.getItem('recorder.' + k); return v === null ? d : v; } catch (e) { return d; } },
+	set(k, v) { try { localStorage.setItem('recorder.' + k, v); } catch (e) {} },
+};
+const slug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+
+let stream = null, recorder = null, chunks = [], recording = false, busy = false;
+let t0 = 0, wall0 = 0, startLag = null, tick = null, pending = null;
+let midi = null, midiEvents = [], midiClock = {}, tempo = {}, audio = null, analyser = null, source = null;
+
+function say(text, kind) { $('status').textContent = text; $('status').className = kind || ''; }
+
+// ---- camera and microphone
+
+async function openStream() {
+	if (recording) return;
+	if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+		$('notice').textContent = 'This browser cannot reach a camera from this page.';
+		return;
+	}
+	if (stream) stream.getTracks().forEach(t => t.stop());
+	stream = null;
+	$('go').disabled = true;
+	const [w, h] = $('size').value.split('x').map(Number);
+	const cam = $('camera').value, mic = $('mic').value;
+	const video = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 60 } };
+	if (cam) video.deviceId = { exact: cam };
+	// The clicks of the switches are what lines the take up: no processing that would eat them.
+	const sound = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+	if (mic && mic !== 'none') sound.deviceId = { exact: mic };
+	const tries = mic === 'none' ? [{ video, audio: false }] : [{ video, audio: sound }, { video: { width: video.width, height: video.height }, audio: true }, { video, audio: false }];
+	let problem = null;
+	for (const want of tries) {
+		try { stream = await navigator.mediaDevices.getUserMedia(want); break; } catch (e) { problem = e; }
+	}
+	if (!stream) {
+		$('notice').hidden = false;
+		$('notice').textContent = problem && problem.name === 'NotAllowedError'
+			? 'The browser was not allowed to use the camera. Allow it for this page, then reload.'
+			: 'No camera found' + (problem ? ' (' + problem.name + ')' : '') + '. Plug one in, then reload.';
+		return;
+	}
+	$('notice').hidden = true;
+	$('preview').srcObject = stream;
+	await fillDevices();
+	const v = stream.getVideoTracks()[0].getSettings();
+	const hasSound = stream.getAudioTracks().length > 0;
+	$('actual').textContent = (v.width || '?') + '×' + (v.height || '?') + (v.frameRate ? ' at ' + Math.round(v.frameRate) + ' fps' : '') +
+		(hasSound ? '' : '. No microphone: without the clicks the presses cannot be lined up by sound.');
+	meter();
+	$('go').disabled = busy;
+}
+
+async function fillDevices() {
+	const all = await navigator.mediaDevices.enumerateDevices();
+	const using = kind => { const t = kind === 'videoinput' ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0]; return t ? t.getSettings().deviceId : ''; };
+	const fill = (select, kind, extra) => {
+		const chosen = using(kind);
+		select.textContent = '';
+		all.filter(d => d.kind === kind).forEach((d, i) => {
+			const o = document.createElement('option');
+			o.value = d.deviceId;
+			o.textContent = d.label || (kind === 'videoinput' ? 'Camera ' : 'Microphone ') + (i + 1);
+			select.appendChild(o);
+		});
+		if (extra) { const o = document.createElement('option'); o.value = 'none'; o.textContent = 'No sound'; select.appendChild(o); }
+		select.value = chosen || (extra ? 'none' : '');
+	};
+	fill($('camera'), 'videoinput', false);
+	fill($('mic'), 'audioinput', true);
+}
+
+function meter() {
+	try {
+		audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+		if (source) source.disconnect();
+		source = null;
+		if (!stream.getAudioTracks().length) return;
+		analyser = analyser || audio.createAnalyser();
+		analyser.fftSize = 1024;
+		source = audio.createMediaStreamSource(stream);
+		source.connect(analyser);
+	} catch (e) {}
+}
+const samples = new Float32Array(1024);
+let shown = 0;
+function drawLevel() {
+	let peak = 0;
+	if (analyser && source) {
+		analyser.getFloatTimeDomainData(samples);
+		for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+	}
+	shown = Math.max(peak, shown * 0.9);
+	$('level').style.width = Math.min(100, shown * 140) + '%';
+	$('level').style.background = shown > 0.7 ? 'var(--red)' : '';
+	requestAnimationFrame(drawLevel);
+}
+
+// ---- MIDI, on the same clock as the recording
+
+async function openMidi() {
+	$('midiAsk').hidden = true;
+	if (!navigator.requestMIDIAccess) {
+		$('midiLast').textContent = 'not in this browser';
+		$('midiState').textContent = 'This browser has no MIDI. Use Chrome or Edge to log the presses with the video.';
+		return;
+	}
+	try { midi = await navigator.requestMIDIAccess({ sysex: false }); }
+	catch (e) {
+		$('midiLast').textContent = 'not allowed';
+		$('midiState').textContent = 'MIDI was not allowed for this page.';
+		$('midiAsk').hidden = false;
+		return;
+	}
+	midi.onstatechange = listMidi;
+	listMidi();
+}
+
+function listMidi() {
+	const inputs = Array.from(midi.inputs.values());
+	$('midiList').textContent = '';
+	for (const input of inputs) {
+		input.onmidimessage = e => onMidi(input, e);
+		const li = document.createElement('li'), dot = document.createElement('b');
+		dot.id = 'dot-' + input.id;
+		li.appendChild(dot);
+		li.appendChild(document.createTextNode(input.name || input.id));
+		$('midiList').appendChild(li);
+	}
+	$('midiState').textContent = inputs.length ? 'All of these are logged while recording.' : 'No MIDI device is plugged into this computer.';
+	if (!inputs.length) $('midiLast').textContent = 'no device';
+	else if ($('midiLast').textContent === '…' || $('midiLast').textContent === 'no device') $('midiLast').textContent = 'waiting for a press';
+}
+
+function describe(d) {
+	const ch = (d[0] & 15) + 1, kind = d[0] & 0xF0;
+	if (d[0] === 0xFA) return 'Start';
+	if (d[0] === 0xFB) return 'Continue';
+	if (d[0] === 0xFC) return 'Stop';
+	if (kind === 0xB0) return 'CC ' + d[1] + ' = ' + d[2] + '  ch ' + ch;
+	if (kind === 0x90) return 'Note ' + d[1] + (d[2] ? ' on' : ' off') + '  ch ' + ch;
+	if (kind === 0x80) return 'Note ' + d[1] + ' off  ch ' + ch;
+	if (kind === 0xC0) return 'Program ' + d[1] + '  ch ' + ch;
+	return Array.from(d).map(b => b.toString(16).padStart(2, '0')).join(' ');
+}
+
+function onMidi(input, e) {
+	const d = e.data;
+	if (!d || !d.length || d[0] === 0xFE) return;
+	const at = e.timeStamp > 0 ? e.timeStamp : performance.now();
+	if (d[0] === 0xF8) {  // MIDI clock, 24 a beat: the sender's tempo and bar grid
+		const t = tempo[input.id] = tempo[input.id] || [];
+		t.push(at);
+		if (t.length > 49) t.shift();
+		if (recording) (midiClock[input.id] = midiClock[input.id] || []).push(Math.round((at - t0) * 10) / 10);
+		return;
+	}
+	if (recording) midiEvents.push([Math.round((at - t0) * 10) / 10, input.id, Array.from(d)]);
+	const dot = $('dot-' + input.id);
+	if (dot) { dot.className = 'hit'; setTimeout(() => { dot.className = ''; }, 150); }
+	$('midiLast').textContent = describe(d) + '   ' + (input.name || '') + (recording ? '   (' + midiEvents.length + ' logged)' : '');
+}
+
+function bpmNow() {
+	const now = performance.now();
+	for (const id in tempo) {
+		const t = tempo[id];
+		if (t.length > 24 && now - t[t.length - 1] < 500) return 60000 / ((t[t.length - 1] - t[0]) / (t.length - 1) * 24);
+	}
+	return null;
+}
+
+// ---- recording
+
+function pickType() {
+	const want = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+	return want.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+}
+
+function start() {
+	if (!stream || recording || busy) return;
+	if (!window.MediaRecorder) { say('This browser cannot record. Use Chrome, Edge, Firefox or Safari.', 'bad'); return; }
+	const type = pickType(), options = { videoBitsPerSecond: 8000000, audioBitsPerSecond: 256000 };
+	if (type) options.mimeType = type;
+	try { recorder = new MediaRecorder(stream, options); }
+	catch (e) { say('Recording could not start: ' + e.message, 'bad'); return; }
+	chunks = []; midiEvents = []; midiClock = {}; startLag = null; pending = null;
+	recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+	recorder.onstart = () => { startLag = performance.now() - t0; };
+	recorder.onerror = e => { say('The recording stopped: ' + ((e.error && e.error.message) || 'unknown problem'), 'bad'); };
+	recorder.onstop = finish;
+	t0 = performance.now(); wall0 = Date.now();
+	recording = true;
+	recorder.start(1000);
+	$('go').textContent = 'Stop'; $('go').classList.add('on');
+	$('badge').hidden = false; $('after').hidden = true; $('progress').hidden = true; $('playback').hidden = true;
+	for (const id of ['camera', 'mic', 'size']) $(id).disabled = true;
+	say('Recording. Press the switches; keep their clicks audible.');
+	tick = setInterval(() => {
+		const s = Math.floor((performance.now() - t0) / 1000), bpm = bpmNow();
+		$('clock').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + (bpm ? '   ' + bpm.toFixed(1) + ' BPM' : '');
+	}, 250);
+}
+
+function stop() {
+	if (!recording) return;
+	recording = false;
+	clearInterval(tick);
+	recorder.stop();
+	$('go').textContent = 'Record'; $('go').classList.remove('on');
+	$('badge').hidden = true;
+	for (const id of ['camera', 'mic', 'size']) $(id).disabled = false;
+}
+
+function finish() {
+	const seconds = (performance.now() - t0) / 1000;
+	const type = (recorder.mimeType || 'video/webm').split(';')[0];
+	const blob = new Blob(chunks, { type });
+	chunks = [];
+	if (!blob.size) { say('Nothing was recorded.', 'bad'); return; }
+	const v = stream.getVideoTracks()[0], a = stream.getAudioTracks()[0];
+	const names = {};
+	if (midi) midi.inputs.forEach(i => { names[i.id] = i.name || i.id; });
+	const bpm = bpmNow();
+	pending = {
+		blob,
+		project: slug($('project').value) || 'unsorted',
+		name: $('name').value,
+		meta: {
+			project: slug($('project').value) || 'unsorted',
+			name: $('name').value,
+			started: new Date(wall0).toISOString(),
+			seconds: Math.round(seconds * 1000) / 1000,
+			container: recorder.mimeType || type,
+			camera: v ? v.label : null, microphone: a ? a.label : null,
+			width: v ? v.getSettings().width : null, height: v ? v.getSettings().height : null, frame_rate: v ? v.getSettings().frameRate : null,
+			start_lag_ms: startLag === null ? null : Math.round(startLag * 10) / 10,
+			clock_bpm: bpm ? Math.round(bpm * 100) / 100 : null,
+			browser: navigator.userAgent,
+			midi: { inputs: names, events: midiEvents, clock: midiClock },
+		},
+	};
+	$('playback').src = URL.createObjectURL(blob);
+	$('playback').hidden = false;
+	$('saveVideo').href = $('playback').src;
+	$('saveVideo').download = 'take.' + (type.indexOf('mp4') > 0 ? 'mp4' : 'webm');
+	$('saveMidi').href = URL.createObjectURL(new Blob([JSON.stringify(pending.meta.midi)], { type: 'application/json' }));
+	$('saveMidi').download = 'take.midi.json';
+	upload();
+}
+
+function api(method, url, body) {
+	return fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+		.then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || r.status); return j; }));
+}
+
+function sendFile(url, blob, onPart) {
+	return new Promise((done, fail) => {
+		const x = new XMLHttpRequest();
+		x.open('PUT', url);
+		x.setRequestHeader('Content-Type', blob.type);
+		x.upload.onprogress = e => { if (e.lengthComputable) onPart(e.loaded / e.total); };
+		x.onload = () => {
+			let j = {};
+			try { j = JSON.parse(x.responseText); } catch (e) {}
+			if (x.status < 300) done(j); else fail(new Error(j.error || 'the recorder answered ' + x.status));
+		};
+		x.onerror = () => fail(new Error('the recorder could not be reached'));
+		x.send(blob);
+	});
+}
+
+async function upload() {
+	if (!pending || busy) return;
+	busy = true;
+	$('go').disabled = true; $('after').hidden = true;
+	$('progress').hidden = false; $('progress').firstChild.style.width = '0';
+	const mb = (pending.blob.size / 1048576).toFixed(1);
+	say('Sending ' + mb + ' MB…');
+	try {
+		if (!pending.take) pending.take = await api('POST', '/api/takes', { project: pending.project, name: pending.name });
+		const base = '/api/takes/' + pending.take.project + '/' + pending.take.id;
+		if (!pending.sent) {
+			await sendFile(base + '/video', pending.blob, part => { $('progress').firstChild.style.width = (part * 100) + '%'; });
+			pending.sent = true;
+		}
+		const stored = await api('PUT', base + '/meta', pending.meta);
+		say('Saved: ' + pending.take.path + '   (' + mb + ' MB, ' + pending.meta.seconds.toFixed(1) + ' s, ' + stored.midi_messages + ' MIDI messages)', 'good');
+		pending = null;
+		$('name').value = '';
+		loadTakes(); loadProjects();
+	} catch (e) {
+		say('Not saved yet: ' + e.message + '. The take is still in this page.', 'bad');
+		$('after').hidden = false;
+	}
+	$('progress').hidden = true;
+	busy = false;
+	$('go').disabled = !stream;
+}
+
+// ---- projects and takes
+
+async function loadProjects() {
+	try {
+		const j = await api('GET', '/api/projects');
+		$('projects').textContent = '';
+		for (const p of j.projects) { const o = document.createElement('option'); o.value = p.name; $('projects').appendChild(o); }
+	} catch (e) { say(e.message, 'bad'); }
+}
+
+async function loadTakes() {
+	const project = slug($('project').value) || 'unsorted';
+	$('where').textContent = 'takes/' + project + '/';
+	$('takes').textContent = '';
+	$('toStudio').href = '/studio#' + project;
+	try {
+		const j = await api('GET', '/api/takes?project=' + encodeURIComponent(project));
+		for (const t of j.takes) {
+			const li = document.createElement('li'), s = document.createElement('span'), a = document.createElement('a');
+			a.textContent = t.id;
+			a.href = '/studio#' + project + '/' + t.id;
+			a.title = 'Open in the Studio';
+			li.appendChild(a);
+			s.textContent = (t.seconds ? Math.round(t.seconds) + ' s' : '') + (t.presses ? ' · ' + t.presses + ' MIDI' : '');
+			li.appendChild(s);
+			$('takes').appendChild(li);
+		}
+		if (!j.takes.length) { const li = document.createElement('li'); li.textContent = 'None yet.'; $('takes').appendChild(li); }
+	} catch (e) {}
+}
+
+// ---- wiring
+
+$('project').value = keep.get('project', 'demo');
+$('size').value = keep.get('size', '1920x1080');
+$('project').addEventListener('change', () => { $('project').value = slug($('project').value); keep.set('project', $('project').value); loadTakes(); });
+$('size').addEventListener('change', () => { keep.set('size', $('size').value); openStream(); });
+$('camera').addEventListener('change', openStream);
+$('mic').addEventListener('change', openStream);
+$('go').addEventListener('click', () => { if (audio && audio.state === 'suspended') audio.resume(); recording ? stop() : start(); });
+$('retry').addEventListener('click', upload);
+$('midiAsk').addEventListener('click', openMidi);
+document.addEventListener('keydown', e => {
+	if (e.code !== 'Space' || e.repeat || /^(INPUT|SELECT|TEXTAREA|BUTTON|VIDEO)$/.test(e.target.tagName)) return;
+	e.preventDefault();
+	$('go').click();
+});
+document.addEventListener('pointerdown', () => { if (audio && audio.state === 'suspended') audio.resume(); });
+window.addEventListener('beforeunload', e => { if (recording || pending) { e.preventDefault(); e.returnValue = ''; } });
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => { if (stream && !recording) fillDevices(); });
+
+loadProjects(); loadTakes(); openStream(); openMidi(); drawLevel();
+</script>
+</body>
+</html>

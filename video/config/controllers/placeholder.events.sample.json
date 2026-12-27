@@ -1,0 +1,11 @@
+[
+	{"button": 1, "down": 1.20, "up": 1.45},
+	{"button": 2, "down": 2.10, "up": 2.38},
+	{"button": 3, "down": 3.00, "up": 3.25},
+	{"button": 4, "down": 3.90, "up": 4.20},
+	{"button": 2, "down": 5.40, "up": 7.00},
+	{"button": 2, "down": 7.35, "up": 7.50},
+	{"button": 3, "down": 7.80, "up": 7.95},
+	{"button": 1, "down": 8.90, "up": 10.40},
+	{"button": 4, "down": 11.30, "up": 11.50}
+]

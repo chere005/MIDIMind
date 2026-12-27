@@ -1,0 +1,8 @@
+* text=auto eol=lf
+
+# CAD and print files stay byte for byte as the tools wrote them.
+*.step binary
+*.3mf binary
+*.stl binary
+*.png binary
+*.ico binary

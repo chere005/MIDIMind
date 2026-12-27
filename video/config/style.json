@@ -1,0 +1,13 @@
+{
+	"background": "#EEF0F3",
+	"shadow": "#C9CDD6",
+	"sock": "#1F8F8A",
+	"sole": "#FFF2DE",
+	"switch": "#C9CCD2",
+	"label": "#E9EAEE",
+	"hud_text": "#1E1F24",
+	"trouser": "#3D5A80",
+	"footwear": "sneaker",
+	"ink": "#1B1C21",
+	"outline": 1.6
+}

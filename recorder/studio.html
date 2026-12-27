@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio</title>
+<link rel="icon" href="/favicon-32.png" sizes="32x32"><link rel="icon" href="/favicon-16.png" sizes="16x16"><link rel="apple-touch-icon" href="/apple-touch-icon-180.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+	main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; max-width: 1400px; margin: 0 auto; padding: 14px 20px 30px; align-items: start; }
+	main > * { min-width: 0; }
+	#pick, #say, #players { grid-column: 1 / -1; }
+	#left { display: grid; gap: 20px; }
+	#left > * { min-width: 0; }
+	@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } #left:not([hidden]) { display: contents; } #made { order: 1; } }
+
+	#pick .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; }
+	#pick .two label { margin-top: 0; }
+	@media (max-width: 560px) { #pick .two { grid-template-columns: minmax(0, 1fr); } }
+	#say:empty { display: none; }
+
+	#players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+	#players.one { grid-template-columns: minmax(0, 860px); justify-content: center; }
+	#players figure { margin: 0; }
+	#players .clip { aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; }
+	#players video { width: 100%; height: 100%; }
+	#players figure select { margin-bottom: 8px; }
+	#both { grid-column: 1 / -1; }
+	@media (max-width: 700px) { #players { grid-template-columns: minmax(0, 1fr); } }
+
+	.head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+	.head h2 { margin-right: auto; }
+	.head + .hint { margin-top: 10px; }
+	.press { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--border); align-items: center; }
+	#rows .press:first-child { border-top: 0; }
+	#rows:not(:empty) { margin-top: 6px; }
+	.press .picture { padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: var(--border); aspect-ratio: 64 / 27; width: 100%; display: block; }
+	.press .picture img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.press .none { display: flex; align-items: center; justify-content: center; padding: 10px; text-align: center; color: var(--text-muted); font-size: 13px; background: none; }
+	.press .fields { display: grid; grid-template-columns: minmax(110px, 1.4fr) minmax(84px, 1fr) minmax(84px, 1fr); gap: 10px; }
+	.press .fields label { margin: 0 0 4px; }
+	.press .acts { display: flex; gap: 8px; margin-top: 10px; }
+	.press select.unset { border-color: var(--accent); }
+	@media (max-width: 560px) { .press { grid-template-columns: minmax(0, 1fr); } .press .fields { grid-template-columns: 1fr 1fr; } .press .fields > :first-child { grid-column: 1 / -1; } .press .none { aspect-ratio: auto; } .head h2 { flex-basis: 100%; } #aside .head h2 { flex-basis: auto; } }
+	#saved { margin-top: 10px; min-height: 21px; }
+	#saved:empty, #clicks:empty { display: none; }
+
+	#settings .set { margin-top: 14px; }
+	#settings .set:first-child { margin-top: 0; }
+	#settings .set > label { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 5px; }
+	#settings .set output { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	#settings .set .hint { margin-top: 2px; }
+	#aside .group { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+	#aside h2 { flex: 1; }
+	input[type=range] { padding: 0; min-height: 24px; border: 0; background: none; accent-color: var(--accent); display: block; margin: 0; }
+	input[type=color] { padding: 5px; height: 40px; cursor: pointer; }
+	.panel label.tick { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--text); font-size: 15px; cursor: pointer; }
+	.tick input { width: 18px; min-height: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+	#go { margin-top: 18px; }
+	#why:empty { display: none; }
+
+	#jobs li { padding: 12px 0; border-top: 1px solid var(--border); }
+	#jobs li:first-child { border-top: 0; padding-top: 0; }
+	#jobs .line { display: flex; align-items: center; gap: 10px; }
+	#jobs .line span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+	#jobs .bar { margin-top: 8px; }
+
+	#renders li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--border); }
+	#renders li:first-child { border-top: 0; }
+	#renders li:last-child { padding-bottom: 0; }
+	#renders .what { flex: 1 1 260px; min-width: 0; }
+	#renders .what .hint { margin-top: 2px; }
+	#renders .acts { display: flex; gap: 8px; }
+
+	dialog { max-width: min(1500px, 96vw); padding: 14px; border: var(--ring) solid var(--border); border-radius: 10px; background: var(--background); color: var(--text); }
+	dialog::backdrop { background: rgba(0, 0, 0, .6); }
+	dialog img { display: block; max-width: 100%; max-height: 82vh; }
+	dialog .head { margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<header class="top"><img src="/logo.svg" alt=""><b>MIDIMind</b><nav><a href="/">Recorder</a><a href="/studio" aria-current="page">Studio</a></nav></header>
+<main>
+	<section id="pick" class="panel">
+		<div class="two">
+			<div><label for="project">Project</label><select id="project"></select></div>
+			<div><label for="take">Take</label><select id="take"></select></div>
+		</div>
+		<div class="hint" id="facts"></div>
+	</section>
+	<div id="say" class="bad" role="status"></div>
+	<section id="players" class="one" hidden>
+		<figure><select id="leftPick" aria-label="What plays on the left"></select><div class="clip"><video id="left-video" controls playsinline preload="auto"></video></div></figure>
+		<figure id="rightSide" hidden><select id="rightPick" aria-label="What plays on the right"></select><div class="clip"><video id="right-video" controls playsinline preload="auto"></video></div></figure>
+		<div id="both" hidden><button id="playBoth">Play both from the start</button></div>
+	</section>
+	<div id="left" hidden>
+		<section class="panel">
+			<div class="head"><h2>Presses</h2><button id="find">Find presses from the clicks</button><button id="add">Add a press</button></div>
+			<div class="hint" id="pressHint"></div>
+			<div id="rows"></div>
+			<div class="hint" id="clicks"></div>
+			<div id="saved" role="status"></div>
+		</section>
+		<section class="panel" id="made">
+			<div class="head"><h2>Renders of this take</h2></div>
+			<ul id="renders"></ul>
+		</section>
+	</div>
+	<aside class="panel" id="aside" hidden>
+		<div class="head"><h2>Settings</h2><button id="reset">Reset to defaults</button></div>
+		<label class="tick"><input type="checkbox" id="follow" checked>Follow my foot's timing</label>
+		<div class="group" id="settings"></div>
+		<div class="group">
+			<label for="quality">Quality</label>
+			<select id="quality"><option value="preview">Preview</option><option value="full">Full 1080p60</option></select>
+			<label for="layout">Layout</label>
+			<select id="layout"><option value="animation">Animation</option><option value="side-by-side">Side by side with the take</option></select>
+		</div>
+		<button id="go" class="primary">Render</button>
+		<div class="hint" id="why"></div>
+		<div class="group" id="queue" hidden><ul id="jobs"></ul></div>
+	</aside>
+</main>
+<dialog id="big"><div class="head"><h2 id="bigTitle"></h2><button id="bigClose">Close</button></div><img id="bigPicture" alt=""></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const keep = {
+	get(k, d) { try { const v = localStorage.getItem('recorder.' + k); return v === null ? d : v; } catch (e) { return d; } },
+	set(k, v) { try { localStorage.setItem('recorder.' + k, v); } catch (e) {} },
+};
+const make = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...inside); return e; };
+const secs = t => Number(t).toFixed(3);
+
+let about = null, project = '', take = null, rows = [], jobs = [], seen = {}, unsaved = false, saving = null;
+
+function api(method, url, body) {
+	return fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+		.then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || r.status); return j; }));
+}
+function say(text) { $('say').textContent = text || ''; }
+const base = () => '/api/takes/' + project + '/' + take.id;
+
+// ---- choosing a take
+
+async function loadProjects() {
+	const [wantProject, wantTake] = location.hash.slice(1).split('/');
+	const list = (await api('GET', '/api/projects')).projects;
+	const first = wantProject || keep.get('project', '');
+	project = (list.find(p => p.name === first) || list.find(p => p.takes) || list[0] || { name: '' }).name;
+	$('project').replaceChildren(...list.map(p => make('option', { value: p.name, textContent: p.name })));
+	$('project').disabled = !list.length;
+	$('project').value = project;
+	await loadTakes(wantTake);
+}
+
+async function loadTakes(want) {
+	const list = project ? (await api('GET', '/api/takes?project=' + encodeURIComponent(project))).takes : [];
+	$('take').replaceChildren(...list.map(t => make('option', { value: t.id, textContent: t.id + (t.seconds ? ' · ' + Math.round(t.seconds) + ' s' : '') + (t.presses ? ' · MIDI' : '') })));
+	$('take').disabled = !list.length;
+	const id = (list.find(t => t.id === want) || list[0] || {}).id;
+	for (const part of ['players', 'left', 'aside']) $(part).hidden = !id;
+	if (!id) {
+		take = null;
+		$('take').append(make('option', { textContent: 'No takes yet' }));
+		$('facts').replaceChildren('Nothing has been recorded here yet. ', make('a', { href: '/', textContent: 'Record a take' }), ' and it appears in this list.');
+		return;
+	}
+	$('take').value = id;
+	await openTake(id);
+}
+
+async function openTake(id) {
+	take = { id };
+	location.replace('#' + project + '/' + id);
+	const t = await api('GET', base());
+	if (!take || take.id !== id) return;  // another take was chosen meanwhile
+	take = t;
+	rows = (t.presses || []).map(e => ({ button: e.button, down: e.down, up: e.up }));
+	unsaved = false;
+	$('saved').textContent = '';
+	const f = t.facts;
+	$('facts').textContent = [f.seconds ? f.seconds.toFixed(1) + ' s' : '', f.camera, f.width ? f.width + '×' + f.height : '',
+		f.midi_messages ? f.midi_messages + ' MIDI messages' : 'no MIDI'].filter(Boolean).join(' · ');
+	fillPlayers(t.renders.length ? t.renders[0].id : '');
+	drawRows(); drawRenders();
+	if (!t.presses && f.midi_messages) t.found ? useFound() : find();
+}
+
+// ---- the two players
+
+function nameOf(r) { return (r.made || r.id).slice(0, 16).replace('T', ' ') + ' · ' + (r.quality === 'full' ? 'Full' : 'Preview'); }
+
+function play(side, what) {
+	const v = $(side + '-video'), url = base() + (what ? '/renders/' + what : '/video');
+	$(side + 'Pick').value = what;
+	if (v.dataset.url === url) return;
+	v.dataset.url = url;
+	v.src = url;
+	// A browser's own recording does not say how long it is; asking for its far end finds out.
+	// The small seek draws the first picture: a player given another video while paused can stay black.
+	v.onloadedmetadata = () => {
+		if (v.duration !== Infinity) { v.currentTime = 0.001; return; }
+		v.currentTime = 1e7;
+		v.onseeked = () => { v.onseeked = null; v.currentTime = 0.001; };
+	};
+}
+
+function fillPlayers(right) {
+	const options = () => [make('option', { value: '', textContent: 'The take' }), ...take.renders.map(r => make('option', { value: r.id, textContent: nameOf(r) }))];
+	const any = take.renders.length > 0, left = $('leftPick').value;
+	$('leftPick').replaceChildren(...options());
+	$('rightPick').replaceChildren(...options());
+	$('players').className = any ? '' : 'one';
+	$('rightSide').hidden = $('both').hidden = $('leftPick').hidden = !any;
+	play('left', take.renders.some(r => r.id === left) ? left : '');
+	if (any) play('right', right);
+	else $('right-video').pause();
+}
+
+$('leftPick').addEventListener('change', () => play('left', $('leftPick').value));
+$('rightPick').addEventListener('change', () => play('right', $('rightPick').value));
+$('playBoth').addEventListener('click', () => {
+	const both = [$('left-video'), $('right-video')];
+	both[0].muted = true;  // the same sound twice would echo
+	for (const v of both) v.currentTime = 0;
+	for (const v of both) v.play().catch(() => {});
+});
+
+// ---- presses
+
+function clickNear(t) {
+	const clicks = (take.found && take.found.clicks) || [];
+	let best = -1;
+	clicks.forEach((c, n) => { if (Math.abs(c.t - t) < 0.15 && (best < 0 || Math.abs(c.t - t) < Math.abs(clicks[best].t - t))) best = n; });
+	return best >= 0 && clicks[best].sheet ? best : -1;
+}
+
+function problem() {
+	for (let n = 0; n < rows.length; n++) {
+		const r = rows[n];
+		if (r.button === null) return 'Choose the button for press ' + (n + 1) + '.';
+		if (!isFinite(r.down) || !isFinite(r.up) || r.down === null || r.up === null) return 'Press ' + (n + 1) + ' needs both times.';
+		if (r.up <= r.down) return 'Press ' + (n + 1) + ' goes up before it goes down.';
+	}
+	return rows.length ? '' : 'Say which buttons were pressed first.';
+}
+
+function showPicture(n, title) {
+	$('bigTitle').textContent = title;
+	$('bigPicture').src = base() + '/clicks/' + n;
+	$('big').showModal();
+}
+
+function drawRows() {
+	const list = $('rows');
+	list.replaceChildren();
+	rows.forEach((row, n) => {
+		const near = clickNear(row.down), title = 'Press ' + (n + 1);
+		const picture = near < 0 ? make('div', { className: 'picture none', textContent: take.found ? 'No click here' : 'No picture yet' })
+			: make('button', { className: 'picture', title: 'Look closer', onclick: () => showPicture(near, title + ', ' + secs(row.down) + ' s') },
+				make('img', { src: base() + '/clicks/' + near, alt: 'The foot around ' + secs(row.down) + ' seconds', loading: 'lazy' }));
+		const button = make('select', { id: 'button' + n, className: row.button === null ? 'unset' : '' }, make('option', { value: '', textContent: 'Choose…', disabled: true }),
+			...about.buttons.map(b => make('option', { value: String(b.id), textContent: b.label })));
+		button.value = row.button === null ? '' : String(row.button);
+		button.onchange = () => { row.button = about.buttons.find(b => String(b.id) === button.value).id; button.className = ''; edited(); };
+		const time = key => {
+			const e = make('input', { id: key + n, type: 'number', min: 0, step: 0.001, value: row[key] === null ? '' : secs(row[key]) });
+			e.onchange = () => { row[key] = e.value === '' ? null : Number(e.value); edited(); if (key === 'down') setTimeout(redraw); };
+			return e;
+		};
+		const field = (label, e) => make('div', {}, make('label', { htmlFor: e.id, textContent: label }), e);
+		list.append(make('div', { className: 'press' }, picture, make('div', {},
+			make('div', { className: 'fields' }, field(title, button), field('Down (s)', time('down')), field('Up (s)', time('up'))),
+			make('div', { className: 'acts' },
+				make('button', { textContent: 'Show in the take', onclick: () => showAt(row.down) }),
+				make('button', { textContent: 'Remove', onclick: () => { rows.splice(rows.indexOf(row), 1); drawRows(); edited(); } })))));
+	});
+	const found = take.found, midi = take.facts.midi_messages > 0;
+	$('find').textContent = midi ? 'Read the presses from the MIDI' : 'Find presses from the clicks';
+	const notes = found && found.notes.length ? ' ' + found.notes.join(' ') : '';
+	$('pressHint').textContent = (rows.length ? 'Which button went down and up when, in seconds from the start of the take.'
+		: midi ? 'Not read from the MIDI yet.' : 'This take has no MIDI, so it does not say which buttons were pressed. The clicks give the times; you choose the buttons.') + notes;
+	const free = found ? found.clicks.map((c, n) => [c, n]).filter(([c]) => !rows.some(r => Math.abs(r.down - c.t) < 0.18 || Math.abs(r.up - c.t) < 0.18)) : [];
+	$('clicks').replaceChildren(...(free.length ? ['Other clicks: ', ...free.flatMap(([c, n], i) => [i ? ', ' : '',
+		c.sheet ? make('a', { href: '#', textContent: secs(c.t), onclick: e => { e.preventDefault(); showPicture(n, 'Click at ' + secs(c.t) + ' s'); } }) : secs(c.t)])] : []));
+	refresh();
+}
+
+// The picture belongs to the time: draw the rows again and leave the cursor where it was.
+function redraw() {
+	const id = document.activeElement && document.activeElement.id;
+	drawRows();
+	if (id && $(id)) $(id).focus();
+}
+
+function showAt(t) {
+	play('left', '');
+	const v = $('left-video');
+	const go = () => { v.pause(); v.currentTime = t; };
+	v.readyState >= 1 ? go() : v.addEventListener('loadedmetadata', go, { once: true });
+	v.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function edited() {
+	unsaved = true;
+	refresh();
+	if (rows.length && problem()) { $('saved').textContent = ''; return; }
+	save().catch(() => {});
+}
+
+// Saves what is on the page; edits made while one save is on its way go out in the next.
+function save() {
+	const at = base(), id = take.id, sent = JSON.stringify(rows);
+	saving = (saving || Promise.resolve()).catch(() => {}).then(() => api('PUT', at + '/presses', JSON.parse(sent))).then(() => {
+		if (!take || take.id !== id || JSON.stringify(rows) !== sent) return;
+		unsaved = false;
+		$('saved').className = 'good';
+		$('saved').textContent = 'Saved with the take.';
+		refresh();
+	}, e => {
+		if (take && take.id === id) { $('saved').className = 'bad'; $('saved').textContent = 'Not saved: ' + e.message + '.'; }
+		throw e;
+	});
+	return saving;
+}
+
+function useFound() {
+	rows = take.found.rows.map(r => ({ button: r.button === undefined ? null : r.button, down: r.down, up: r.up }));
+	drawRows();
+	if (!rows.length) { $('saved').className = 'bad'; $('saved').textContent = 'No presses were found. Add them by hand.'; } else edited();
+}
+
+async function find() {
+	try { await api('POST', base() + '/find', {}); say(); await poll(); } catch (e) { say(e.message); }
+}
+$('find').addEventListener('click', () => {
+	if (rows.length && !confirm('Replace the presses in the list with the ones found in the take?')) return;
+	take.found ? useFound() : find();
+});
+$('add').addEventListener('click', () => {
+	const v = $('left-video'), t = $('leftPick').value === '' && isFinite(v.currentTime) ? Math.round(v.currentTime * 1000) / 1000 : 0;
+	rows.push({ button: null, down: t, up: Math.round((t + 0.4) * 1000) / 1000 });
+	rows.sort((a, b) => a.down - b.down);
+	drawRows(); edited();
+});
+
+// ---- settings
+
+function drawSettings() {
+	$('settings').replaceChildren(...about.settings.map(s => {
+		const id = 's-' + s.key.replace('.', '-');
+		let e, shown = '';
+		if (s.choices) e = make('select', { id }, ...Object.entries(s.choices).map(([v, t]) => make('option', { value: v, textContent: t })));
+		else if (s.colour) e = make('input', { id, type: 'color' });
+		else { e = make('input', { id, type: 'range', min: s.min, max: s.max, step: s.step }); shown = make('output', { htmlFor: id }); }
+		e.addEventListener('input', settingsChanged);
+		s.field = e; s.shown = shown;
+		s.name = make('span', { textContent: s.label });
+		return make('div', { className: 'set' }, make('label', { htmlFor: id }, s.name, shown), e, s.hint ? make('div', { className: 'hint', textContent: s.hint }) : '');
+	}));
+	resetSettings();
+}
+function resetSettings() {
+	for (const s of about.settings) s.field.value = s.colour ? s.default.toLowerCase() : s.default;
+	$('follow').checked = true; $('quality').value = 'preview'; $('layout').value = 'animation';
+	settingsChanged();
+}
+function settingsChanged() {
+	for (const s of about.settings) {
+		if (s.shown) s.shown.textContent = Number(s.field.value).toFixed(s.step < 0.1 ? 2 : s.step < 1 ? 1 : 0) + ' ' + s.unit;
+		if (s.colour) s.name.textContent = about.settings.find(x => x.key === 'style.footwear').field.value === 'sock' ? 'Sock colour' : s.label;
+	}
+	refresh();
+}
+function chosen() {
+	const params = {};
+	for (const s of about.settings) {
+		const v = s.choices || s.colour ? s.field.value : Number(s.field.value);
+		if (String(v).toLowerCase() !== String(s.default).toLowerCase()) params[s.key] = v;
+	}
+	return { quality: $('quality').value, layout: $('layout').value, follow: $('follow').checked, params };
+}
+$('reset').addEventListener('click', resetSettings);
+for (const id of ['follow', 'quality', 'layout']) $(id).addEventListener('change', refresh);
+
+// ---- rendering
+
+const active = j => !['done', 'failed', 'cancelled'].includes(j.state);
+const mine = j => take && j.project === project && j.take === take.id;
+
+// What a render is made from, as text that can be compared.
+const recipe = (o, presses) => JSON.stringify([o.quality, o.layout, o.follow, Object.entries(o.params).sort(), presses.map(e => [e.button, e.down, e.up])]);
+
+function refresh() {
+	if (!take || !take.facts) return;
+	const same = !unsaved && jobs.some(j => mine(j) && active(j) && j.kind === 'render' && recipe(j, j.presses) === recipe(chosen(), rows));
+	const why = problem() || (same ? 'This one is on its way. Change a setting to queue another.' : '');
+	$('go').disabled = !!why;
+	$('why').textContent = why;
+	$('find').disabled = jobs.some(j => mine(j) && active(j) && j.kind === 'find');
+}
+
+$('go').addEventListener('click', async () => {
+	$('go').disabled = true;
+	try {
+		if (unsaved) await save();
+		await api('POST', base() + '/renders', chosen());
+		say();
+		await poll();
+	} catch (e) { say(e.message); }
+	refresh();
+});
+
+function progress(j) {
+	if (j.state === 'queued') return [j.ahead ? 'Waiting, ' + j.ahead + ' ahead of it' : 'Waiting', 0];
+	if (j.state === 'copying') return ['Copying the take', 0.02];
+	if (j.state === 'saving') return ['Saving beside the take', 0.99];
+	if (j.kind === 'find') return ['Listening for the clicks', 0.4];
+	if (j.step === 'render') return j.frames_total ? ['Drawing frame ' + j.frames_done + ' of ' + j.frames_total, 0.15 + 0.8 * j.frames_done / j.frames_total] : ['Checking every frame of the movement', 0.15];
+	return { events: ['Reading the presses', 0.08], follow: ['Following your foot', 0.1], finish: ['Joining picture and sound', 0.96] }[j.step] || ['Converting the take', 0.04];
+}
+
+const dismissed = new Set();
+function drawJobs() {
+	const list = jobs.filter(j => !dismissed.has(j.id) && (active(j) || (j.state === 'failed' && mine(j))));
+	$('queue').hidden = !list.length;
+	$('jobs').replaceChildren(...list.map(j => {
+		const name = (j.kind === 'find' ? 'Finding presses' : j.quality === 'full' ? 'Full render' : 'Preview') + (mine(j) ? '' : ' of ' + j.project + '/' + j.take);
+		if (j.state === 'failed') return make('li', {}, make('div', { className: 'line' }, make('span', { textContent: name }),
+			make('button', { textContent: 'Dismiss', onclick: () => { dismissed.add(j.id); drawJobs(); } })), make('div', { className: 'bad', textContent: j.error }));
+		const [text, part] = progress(j), fill = make('i');
+		fill.style.width = part * 100 + '%';
+		return make('li', {}, make('div', { className: 'line' }, make('span', { textContent: name }),
+			make('button', { textContent: 'Cancel', onclick: () => api('POST', '/api/jobs/' + j.id + '/cancel', {}).then(poll, e => say(e.message)) })),
+			make('div', { className: 'bar' }, fill), make('div', { className: 'hint', textContent: text }));
+	}));
+}
+
+let timer = null;
+async function poll() {
+	clearTimeout(timer);
+	try {
+		jobs = (await api('GET', '/api/jobs')).jobs;
+		for (const j of jobs) {
+			const before = seen[j.id + j.kind];
+			seen[j.id + j.kind] = j.state;
+			if (before && before !== j.state && j.state === 'done' && mine(j)) await finished(j);
+		}
+		drawJobs(); refresh();
+	} catch (e) { say('The recorder could not be reached.'); }
+	clearTimeout(timer);
+	timer = setTimeout(poll, jobs.some(active) ? 1000 : 10000);
+}
+
+async function finished(j) {
+	const fresh = await api('GET', base());
+	if (!mine(j)) return;
+	take.found = fresh.found; take.renders = fresh.renders;
+	if (j.kind === 'find') { rows.length ? drawRows() : useFound(); return; }
+	fillPlayers(j.id);
+	drawRows(); drawRenders();
+}
+
+function settingsText(r) {
+	const out = [r.layout === 'side-by-side' ? 'Side by side' : 'Animation'];
+	if (!r.follow) out.push('Fixed timing');
+	for (const [key, v] of Object.entries(r.params || {})) {
+		const s = about.settings.find(x => x.key === key);
+		out.push(s ? s.label + ': ' + (s.choices ? s.choices[v] : s.unit ? v + ' ' + s.unit : v) : key + ': ' + v);
+	}
+	return out.join(' · ') + (Object.keys(r.params || {}).length ? '' : ' · Default settings');
+}
+
+function drawRenders() {
+	$('renders').replaceChildren(...(take.renders.length ? take.renders.map(r => make('li', {},
+		make('div', { className: 'what' }, make('div', { textContent: nameOf(r) }), make('div', { className: 'hint', textContent: settingsText(r) }),
+			...(r.warnings || []).map(w => make('div', { className: 'hint bad', textContent: 'Check: ' + w }))),
+		make('div', { className: 'acts' }, make('button', { textContent: 'Show', onclick: () => { play('right', r.id); $('players').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }),
+			make('a', { className: 'button', textContent: 'Download', href: base() + '/renders/' + r.id + '?download' }),
+			make('button', { textContent: 'Delete', onclick: () => remove(r) }))))
+		: [make('li', { className: 'hint', textContent: 'None yet.' })]));
+}
+
+async function remove(r) {
+	if (!confirm('Delete the render of ' + nameOf(r) + '? This cannot be undone.')) return;
+	try {
+		await api('DELETE', base() + '/renders/' + r.id);
+		take.renders = take.renders.filter(x => x.id !== r.id);
+		const right = $('rightPick').value;
+		fillPlayers(right !== r.id ? right : take.renders.length ? take.renders[0].id : '');
+		drawRenders();
+	} catch (e) { say(e.message); }
+}
+
+// ---- wiring
+
+const guard = work => work.catch(e => say(e.message));
+$('project').addEventListener('change', () => { project = $('project').value; keep.set('project', project); say(); guard(loadTakes()); });
+$('take').addEventListener('change', () => { say(); guard(openTake($('take').value)); });
+$('bigClose').addEventListener('click', () => $('big').close());
+$('big').addEventListener('click', e => { if (e.target === $('big')) $('big').close(); });
+window.addEventListener('beforeunload', e => { if (unsaved && rows.length) { e.preventDefault(); e.returnValue = ''; } });
+
+guard(api('GET', '/api/studio').then(a => { about = a; drawSettings(); return loadProjects(); }).then(poll));
+</script>
+</body>
+</html>

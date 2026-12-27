@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- MIDIMind: Mm in the MindSuite rounded monogram style, in the red of the board's LEDs. Square tile. -->
+  <rect width="96" height="96" fill="#111111"/>
+  <path d="M 16 70 L 16 26 L 30 47 L 44 26 L 44 70 M 58 70 L 58 40 L 68 54 L 78 40 L 78 70"
+        fill="none" stroke="#ff5a52" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
