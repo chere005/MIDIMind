@@ -2,6 +2,7 @@
 
 import copy
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -15,15 +16,33 @@ import finish
 import prep
 import track_foot
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 controller = F.load_controller(F.path("config", "controllers", "placeholder.json"))
 sample = F.load_json(F.path("config", "controllers", "placeholder.events.sample.json"))
 failures = []
+skipped = []
 
 
 def check(name, ok, detail=""):
 	print("%s  %s%s" % ("ok  " if ok else "FAIL", name, "  " + detail if detail and not ok else ""))
 	if not ok:
 		failures.append(name)
+
+
+def quiet_time(verb, *name):
+	"""begin or end quiet time (tools/quiet-time.sh). Returns why the time checks cannot be judged now, or an empty string."""
+	if not os.path.exists("/bin/sh"):
+		return ""
+	script = os.path.join(os.path.dirname(F.path()), "tools", "quiet-time.sh")
+	r = subprocess.run(["/bin/sh", script, verb, str(os.getpid()), *name], stdout=subprocess.PIPE, text=True, creationflags=NO_WINDOW)
+	return r.stdout.strip() if r.returncode == 77 else ""
+
+
+def check_time(name, ok, detail, busy):
+	if not busy:
+		return check(name, ok, detail)
+	print("skip  %s  %s" % (name, busy))
+	skipped.append(name)
 
 
 def load(events):
@@ -192,6 +211,7 @@ try:
 	for b, cc in zip(c["buttons"], (28, 29, 30, 31)):
 		b["midi"] = {"type": "cc", "number": cc, "channel": 1}
 	short = [e for e in sample if e["up"] < 4.5]
+	busy = quiet_time("begin", "MIDIMind logged times")
 	out = mido.open_output("Fake board", virtual=True)
 	time.sleep(0.3)
 	base = os.path.join(tempfile.mkdtemp(), "take")
@@ -207,6 +227,7 @@ try:
 		sent.append(time.perf_counter() - start)  # a sleep can run late: compare with when it really went out
 		out.send(mido.Message("control_change", channel=0, control=27 + bid, value=value))
 	t.join()
+	quiet_time("end")
 	actual = dict(zip([(w, b, v) for w, b, v in plan], sent))
 	short = [{"button": e["button"], "down": actual[(e["down"], e["button"], 127)], "up": actual[(e["up"], e["button"], 0)]} for e in short]
 	out.close()
@@ -214,7 +235,7 @@ try:
 	check("logger records every press", [p["button"] for p in presses] == [e["button"] for e in short], str(presses))
 	shift = presses[0]["down"] - short[0]["down"]
 	worst = max(max(abs(p["down"] - shift - e["down"]), abs(p["up"] - shift - e["up"])) for p, e in zip(presses, short))
-	check("logged times are within 5 ms", worst < 0.005, "%.1f ms" % (worst * 1000))
+	check_time("logged times are within 5 ms", worst < 0.005, "%.1f ms" % (worst * 1000), busy)
 	presses2, _, learned = prep.midi_presses(prep.midi_messages(base + ".mid"), controller, 0.15)
 	check("controls are learned in press order", learned is not None and [p["button"] for p in presses2] == [e["button"] for e in short])
 
@@ -225,9 +246,10 @@ try:
 	onsets = prep.find_onsets(rate, x)
 	offset, matched = prep.best_offset(presses, onsets)
 	err = max(abs(p["down"] + offset - e["down"]) for p, e in zip(presses, short))
-	check("offset from clicks is within 5 ms at every press", matched == len(short) and err < 0.005, "%d matched, %.1f ms" % (matched, err * 1000))
+	check_time("offset from clicks is within 5 ms at every press", matched == len(short) and err < 0.005, "%d matched, %.1f ms" % (matched, err * 1000), busy)
 except ImportError as e:
 	print("skip  MIDI checks (%s)" % e)
+	skipped.append("MIDI checks")
 
-print("\n%s" % ("all passed" if not failures else "%d failed: %s" % (len(failures), ", ".join(failures))))
+print("\n%s" % ("all passed" if not failures and not skipped else "the rest passed, skipped: %s" % ", ".join(skipped) if not failures else "%d failed: %s" % (len(failures), ", ".join(failures))))
 sys.exit(1 if failures else 0)
