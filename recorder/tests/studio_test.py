@@ -7,15 +7,13 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import Server
+from harness import Server, run
 from playwright.sync_api import sync_playwright
 
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 shots, drawn = os.environ.get("SHOTS"), tempfile.mkdtemp(prefix="midimind-drawn-")
 LONG = "2026-01-02-030405-a-take-with-the-longest-name-one-can-give"
 failures = []
@@ -39,7 +37,7 @@ def add_take(server, project, take, midi=0):
 
 
 def draw(source, *out):
-	subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", source, *out], check=True, creationflags=NO_WINDOW)
+	run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", source, *out])
 
 
 draw("testsrc=size=640x360:rate=30:duration=12", "-c:v", "libvpx", "-b:v", "400k", "-deadline", "realtime", os.path.join(drawn, "take.webm"))

@@ -150,8 +150,8 @@ def find(name, data):
 	return out
 
 
-def git(repo, *words, env=None, **more):
-	return subprocess.run(["git", "-C", repo, *words], check=True, capture_output=True, env=env, creationflags=NO_WINDOW, **more).stdout
+def git(repo, *words, env=None, input=b""):
+	return subprocess.run(["git", "-C", repo, *words], check=True, capture_output=True, env=env, input=input, creationflags=NO_WINDOW).stdout
 
 
 def say(line):
@@ -164,7 +164,7 @@ def environment(repo):
 	"""What Git is started with. A hook of another repository sets GIT_* variables, and then Git would answer for that one."""
 	given = dict(os.environ)
 	clean = {k: v for k, v in given.items() if not k.startswith("GIT_")}
-	here, own = ([os.fsdecode(subprocess.run(["git", "-C", repo, "rev-parse", what], capture_output=True, env=env, creationflags=NO_WINDOW).stdout.rstrip(b"\r\n"))
+	here, own = ([os.fsdecode(subprocess.run(["git", "-C", repo, "rev-parse", what], stdin=subprocess.DEVNULL, capture_output=True, env=env, creationflags=NO_WINDOW).stdout.rstrip(b"\r\n"))
 		for what in ("--show-toplevel", "--absolute-git-dir")] for env in (given, clean))
 	if here != own:
 		return clean

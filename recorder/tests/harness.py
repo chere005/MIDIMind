@@ -13,6 +13,8 @@ import urllib.request
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.append(os.path.join(REPO, "video"))
+from footlib import run  # for the tests: ffmpeg, saying why when it fails
 
 
 def free_port():
@@ -36,7 +38,7 @@ class Server:
 		self.port = free_port()
 		self.url = "http://127.0.0.1:%d" % self.port
 		self.log = open(os.path.join(self.box, "server.log"), "w+")
-		self.child = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "recorder.py")], stdout=self.log, stderr=self.log,
+		self.child = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "recorder.py")], stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log,
 			env=dict(os.environ, RECORDER_ROOT=self.root, RECORDER_PORT=str(self.port), MIDIMIND_VIDEO=self.video,
 				MIDIMIND_CACHE=self.cache, MIDIMIND_PYTHON=sys.executable, PYTHONDONTWRITEBYTECODE="1", STUB_CALLS=os.path.join(self.box, "calls.txt"), **env), creationflags=NO_WINDOW)
 		for _ in range(100):

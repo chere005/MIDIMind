@@ -136,7 +136,7 @@ def cache_dir():
 def blender_renders(listing=None):
 	"""Process ids of Blenders running a build.py (not of shells that merely mention one)."""
 	if listing is None:
-		listing = subprocess.run(["pgrep", "-fl", "Blender.*build.py"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+		listing = subprocess.run(["pgrep", "-fl", "Blender.*build.py"], stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=NO_WINDOW).stdout
 	out = []
 	for line in listing.splitlines():
 		pid, _, command = line.strip().partition(" ")

@@ -24,14 +24,12 @@ The take must start with no leg in the picture.
 
 import argparse
 import os
-import subprocess
 import sys
 
 import numpy as np
 
 import footlib as F
 
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 W, H = 160, 90            # analysis size: enough to see toes, small enough to hold a whole take
 PLATE_SECONDS = 0.5       # the empty picture is the median of this much of the start
 QUIET = (0.40, 0.40)      # far left corner (part of width, height), taken as never covered by the leg: used to undo auto-exposure
@@ -150,8 +148,8 @@ def find_times(reach, toe, events, fps=F.FPS):
 # ---------------------------------------------------------------- the video
 
 def read_gray(video):
-	raw = subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-an", "-vf",
-		"fps=%d,scale=%d:%d:flags=area,format=gray" % (F.FPS, W, H), "-f", "rawvideo", "-"], check=True, capture_output=True, creationflags=NO_WINDOW).stdout
+	raw = F.run(["ffmpeg", "-v", "error", "-i", video, "-an", "-vf",
+		"fps=%d,scale=%d:%d:flags=area,format=gray" % (F.FPS, W, H), "-f", "rawvideo", "-"], shown=False)
 	frames = np.frombuffer(raw, np.uint8).reshape(-1, H, W)
 	if len(frames) < F.FPS:
 		sys.exit("%s is shorter than a second" % video)

@@ -24,7 +24,7 @@ import threading
 import time
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
-RENDER_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?$")
+RENDER_ID = re.compile(r"^(\d{4}-\d{2}-\d{2}-\d{6})(?:-(\d+))?$")  # when it was asked for; -2, -3 ... for more in the same second
 TAKE_FILE = re.compile(r"^take\.(webm|mp4|mkv|mov|mid|json)$")
 VIDEO_FILE = re.compile(r"^take\.(webm|mp4|mkv|mov)$")
 KEEP_PREPARED = 14 * 86400  # seconds a converted take stays in the cache after its last use
@@ -52,6 +52,12 @@ class Refused(Exception):
 	def __init__(self, status, message):
 		Exception.__init__(self, message)
 		self.status = status
+
+
+def render_age(rid):
+	"""Sorts render ids from the oldest to the newest, before them what is not one. As text, -10 would come before -2."""
+	m = RENDER_ID.match(rid)
+	return (1, m.group(1), int(m.group(2) or 1), rid) if m else (0, "", 0, rid)
 
 
 def read_json(path):
@@ -211,11 +217,12 @@ class Studio:
 	# ---- finished videos
 
 	def renders(self, folder):
+		"""The finished videos of a take, the newest first."""
 		out, folder = [], os.path.join(folder, "renders")
-		for name in sorted(os.listdir(folder), reverse=True) if os.path.isdir(folder) else []:
-			rid, ext = os.path.splitext(name)
-			if ext == ".json" and RENDER_ID.match(rid) and os.path.isfile(os.path.join(folder, rid + ".mp4")):
-				info = read_json(os.path.join(folder, name))
+		names = [os.path.splitext(n) for n in os.listdir(folder)] if os.path.isdir(folder) else []
+		for rid in sorted((rid for rid, ext in names if ext == ".json"), key=render_age, reverse=True):
+			if RENDER_ID.match(rid) and os.path.isfile(os.path.join(folder, rid + ".mp4")):
+				info = read_json(os.path.join(folder, rid + ".json"))
 				if isinstance(info, dict):
 					out.append(dict({k: info.get(k) for k in ("made", "quality", "layout", "follow", "params", "warnings", "bytes")}, id=rid))
 		return out
@@ -241,10 +248,11 @@ class Studio:
 			for j in self.jobs:
 				if j["state"] not in FINISHED and (j["kind"], j["project"], j["take"], j["details"]) == (kind, project, take, details) and not j["cancel"]:
 					return self.view(j)
-			rid, n = time.strftime("%Y-%m-%d-%H%M%S"), 1
+			now, n = time.strftime("%Y-%m-%d-%H%M%S"), 1  # read once: a number belongs to its own second
+			rid = now
 			while any(j["id"] == rid for j in self.jobs) or os.path.exists(self.cached(project, take, rid)):
 				n += 1
-				rid = time.strftime("%Y-%m-%d-%H%M%S") + "-%d" % n
+				rid = "%s-%d" % (now, n)
 			job = {"id": rid, "kind": kind, "project": project, "take": take, "details": details, "state": "queued", "error": None,
 				"cancel": False, "child": None, "folder": self.cached(project, take, rid if kind == "render" else "prep")}
 			self.jobs = [j for j in self.jobs if j["state"] in FINISHED][-20:] + [j for j in self.jobs if j["state"] not in FINISHED] + [job]

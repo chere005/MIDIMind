@@ -32,7 +32,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can
 
 def run(cmd):
 	print(" ".join(cmd))
-	subprocess.run(cmd, check=True, creationflags=NO_WINDOW)
+	F.run(cmd)
 
 
 def first(folder, stem, exts):
@@ -43,8 +43,7 @@ def first(folder, stem, exts):
 
 
 def probe(p):
-	out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", p],
-		check=True, capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+	out = F.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", p], shown=False)
 	s = json.loads(out)["streams"][0]
 	rotation = 0
 	for side in s.get("side_data_list", []):
@@ -58,12 +57,11 @@ def probe(p):
 
 
 def has_sound(p):
-	return bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", p],
-		check=True, capture_output=True, text=True, creationflags=NO_WINDOW).stdout.strip())
+	return bool(F.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", p], shown=False).strip())
 
 
 def has_filter(name):
-	out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+	out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=NO_WINDOW).stdout
 	return any(line.split()[1:2] == [name] for line in out.splitlines() if len(line.split()) > 2)
 
 

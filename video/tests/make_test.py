@@ -99,9 +99,9 @@ try:
 	check("a Blender render is seen, a shell that mentions one is not", make.blender_renders(listing) == [41, 43], make.blender_renders(listing))
 	lock = os.path.join(box, "render.lock")
 	child = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import make, time; f = make.hold(%r); print('held', flush=True); time.sleep(60)" % (VIDEO, lock)],
-		stdout=subprocess.PIPE, text=True, creationflags=NO_WINDOW)
-	child.stdout.readline()
-	check("a lock held by a living process is refused", make.hold(lock) is None)
+		stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=NO_WINDOW)
+	said = child.stdout.readline()
+	check("a lock held by a living process is refused", said == "held\n" and make.hold(lock) is None, said if said == "held\n" else said + child.stdout.read())
 	child.kill()
 	child.wait()
 	child.stdout.close()
@@ -111,7 +111,7 @@ try:
 	f.close()
 
 	# ---- make.py itself, on a made-up take
-	r = subprocess.run([sys.executable, os.path.join(VIDEO, "make.py"), "--help"], capture_output=True, text=True, creationflags=NO_WINDOW)
+	r = subprocess.run([sys.executable, os.path.join(VIDEO, "make.py"), "--help"], stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=NO_WINDOW)
 	check("--help runs and names the exit codes", r.returncode == 0 and "Exit codes" in r.stdout and "--side-by-side" in r.stdout, r.stderr)
 	check("a bad option is not mistaken for missing presses", run("--take", box, "--nonsense")[0] == make.BAD)
 	check("no take in the folder", run("--take", box, "--job", os.path.join(box, "none"))[0] == make.BAD)
@@ -121,8 +121,8 @@ try:
 	true = [{"button": 9, "down": 0.5, "up": 1.0}, {"button": 3, "down": 2.0, "up": 3.5}]
 	wav = os.path.join(box, "clicks.wav")
 	finish.synth_clicks(true, wav, 4.0)
-	subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=4", "-i", wav,
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", os.path.join(take, "take.mp4")], check=True, creationflags=NO_WINDOW)
+	F.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=4", "-i", wav,
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", os.path.join(take, "take.mp4")])
 
 	fake = os.path.join(box, "blender")
 	with open(fake, "w") as f:
@@ -147,7 +147,7 @@ print("wrote 60 frames to " + folder)
 sys.exit(1 if problems else 0)
 """ % (sys.executable, VIDEO, box, os.path.join(box, "frame.png")))
 	os.chmod(fake, 0o755)
-	subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:size=320x180", "-frames:v", "1", os.path.join(box, "frame.png")], check=True, creationflags=NO_WINDOW)
+	F.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:size=320x180", "-frames:v", "1", os.path.join(box, "frame.png")])
 	os.environ.update(MIDIMIND_BLENDER=fake, MIDIMIND_JOBS=os.path.join(box, "jobs"))
 	make.blender_renders = lambda listing=None: []  # a real render may be running on this computer
 	make.cache_dir = lambda: os.path.join(box, "cache")
@@ -213,14 +213,14 @@ sys.exit(1 if problems else 0)
 	os.environ["FAKE_BLENDER"] = "slow"
 	count = rendered()
 	child = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import make; make.blender_renders = lambda l=None: []; make.cache_dir = lambda: %r; sys.exit(make.main(sys.argv[1:]))"
-		% (VIDEO, os.path.join(box, "cache")), "--take", take, "--no-follow", "--set", "foot.hover_height=4"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+		% (VIDEO, os.path.join(box, "cache")), "--take", take, "--no-follow", "--set", "foot.hover_height=4"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
 	for _ in range(100):
 		if rendered() > count:
 			break
 		time.sleep(0.1)
 	child.send_signal(signal.SIGTERM)
 	code = child.wait(15)
-	left = subprocess.run(["pgrep", "-f", fake], capture_output=True, text=True, creationflags=NO_WINDOW).stdout.split()
+	left = subprocess.run(["pgrep", "-f", fake], stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=NO_WINDOW).stdout.split()
 	check("stopping ends the renderer too", code == make.STOPPED and state(job)["error"] == "Stopped." and not left, (code, state(job), left))
 	del os.environ["FAKE_BLENDER"]
 
@@ -228,7 +228,7 @@ sys.exit(1 if problems else 0)
 	import mido
 	silent = os.path.join(box, "2026-01-01-130000")
 	os.makedirs(silent)
-	subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", os.path.join(take, "take.mp4"), "-an", "-c:v", "copy", os.path.join(silent, "take.mp4")], check=True, creationflags=NO_WINDOW)
+	F.run(["ffmpeg", "-y", "-loglevel", "error", "-i", os.path.join(take, "take.mp4"), "-an", "-c:v", "copy", os.path.join(silent, "take.mp4")])
 	track, last = mido.MidiTrack(), 0
 	for when, cc, value in ((500, 28, 127), (1000, 28, 0), (2000, 22, 127), (3500, 22, 0)):
 		track.append(mido.Message("control_change", channel=0, control=cc, value=value, time=when - last))

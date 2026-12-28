@@ -8,6 +8,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import HERE, REPO, Server
+sys.path.append(os.path.dirname(HERE))
+import studio
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 failures = []
@@ -37,7 +39,7 @@ check("every colour a page uses exists", used - {"ring"} <= set(want["light"]), 
 # ---- where takes may go
 def start(**env):
 	clean = {k: v for k, v in os.environ.items() if not k.startswith("RECORDER_")}
-	r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "recorder.py")], env=dict(clean, RECORDER_PORT="1", **env), capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
+	r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "recorder.py")], env=dict(clean, RECORDER_PORT="1", **env), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
 	return r.returncode, r.stderr.strip()
 
 
@@ -158,6 +160,17 @@ try:
 	check("results are beside the take with how they were made", [r["id"] for r in renders] == [third["id"], first["id"]] and renders[1]["params"] == {"foot.travel_out": 1.2, "style.footwear": "sock"}
 		and renders[1]["quality"] == "full" and renders[1]["follow"] is False
 		and sorted(os.listdir(os.path.join(folder, "renders"))) == sorted(r["id"] + e for r in renders for e in (".mp4", ".json")), renders)
+	# As they come from the disk, in any order: several in one second, and one in the next.
+	ordered = ["2026-01-02-030501", "2026-01-02-030500-10", "2026-01-02-030500-3", "2026-01-02-030500-2", "2026-01-02-030500", "2026-01-02-030459-7"]
+	os.makedirs(os.path.join(other, "renders"))
+	for name in ordered[1::2] + ["notes", "2026-01-02"] + ordered[::2]:
+		for ext in (".mp4", ".json"):
+			with open(os.path.join(other, "renders", name + ext), "w") as f:
+				f.write("{}")
+	listed = [r["id"] for r in s.get("/api/takes/demo/" + OTHER)["renders"]]
+	check("results are listed newest first, also those of one second", listed == ordered, listed)
+	mixed = ["", "notes", "2026-01-02-030500-x", "-2"] + ordered[::-1]
+	check("what is not a render id sorts last, always the same way", sorted(mixed, key=studio.render_age, reverse=True) == sorted(mixed[::-1], key=studio.render_age, reverse=True) == ordered + ["notes", "2026-01-02-030500-x", "-2", ""])
 	check("the frames of a finished render are gone from the cache", not os.path.exists(os.path.join(s.cache, "demo", TAKE, first["id"])))
 	mp4 = base + "/renders/" + first["id"]
 	check("a render plays in parts and downloads under its name", s.ask("GET", mp4, headers={"Range": "bytes=0-4"})[2] == b"video"
@@ -204,7 +217,7 @@ try:
 finally:
 	stub = os.path.join(s.video, "make.py")
 	code = s.close()
-left = subprocess.run(["pgrep", "-f", stub], capture_output=True, text=True, creationflags=NO_WINDOW).stdout.split()
+left = subprocess.run(["pgrep", "-f", stub], stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=NO_WINDOW).stdout.split()
 check("stopping the server stops its render", code == 0 and not left, (code, left))
 check("the server logged no errors", "Traceback" not in log and "error:" not in log, log)
 

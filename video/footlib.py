@@ -9,9 +9,29 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FPS = 60
+
+
+def run(cmd, shown=True):
+	"""Run a program to its end and return what it printed, as bytes. If it fails, say why and raise CalledProcessError.
+
+	With `shown` its words are passed on in any case. It is not left to print them itself: on Windows,
+	started without a window, it may have nowhere to print to.
+	"""
+	done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, creationflags=NO_WINDOW)
+	for text, to in ((done.stderr if shown or done.returncode else b"", sys.stderr), (done.stdout if shown else b"", sys.stdout)):
+		if text and to:
+			code = getattr(to, "encoding", None) or "utf-8"
+			to.write(text.decode("utf-8", "replace").encode(code, "backslashreplace").decode(code))
+	if done.returncode:
+		raise subprocess.CalledProcessError(done.returncode, cmd, done.stdout, done.stderr)
+	return done.stdout
+
 
 DEFAULT_STYLE = {
 	"background": "#EEF0F3",

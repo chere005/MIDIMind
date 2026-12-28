@@ -15,18 +15,15 @@ at every `up`, so sync can still be heard. That track is a stand-in, not the rea
 
 import argparse
 import os
-import subprocess
 import sys
 import wave
 
 import footlib as F
 
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # without it Windows can open a console for every program started
-
 
 def run(cmd):
 	print(" ".join(cmd))
-	subprocess.run(cmd, check=True, creationflags=NO_WINDOW)
+	F.run(cmd)
 
 
 def synth_clicks(events, out, seconds, rate=48000):
