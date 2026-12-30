@@ -18,11 +18,9 @@ from footlib import run  # for the tests: ffmpeg, saying why when it fails
 
 
 def free_port():
-	for port in range(18471, 18600):
-		with socket.socket() as s:
-			if s.connect_ex(("127.0.0.1", port)):
-				return port
-	raise SystemExit("no free port for the test server")
+	with socket.socket() as s:  # the system gives each asker another one, so tests can run side by side
+		s.bind(("127.0.0.1", 0))
+		return s.getsockname()[1]
 
 
 class Server:
@@ -44,6 +42,8 @@ class Server:
 		for _ in range(100):
 			try:
 				self.get("/api/projects")
+				if self.child.poll() is not None:  # another server answered
+					break
 				return
 			except OSError:
 				time.sleep(0.05)

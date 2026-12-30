@@ -34,7 +34,8 @@ def quiet_time(verb, *name):
 	if not os.path.exists("/bin/sh"):
 		return ""
 	script = os.path.join(os.path.dirname(F.path()), "tools", "quiet-time.sh")
-	r = subprocess.run(["/bin/sh", script, verb, str(os.getpid()), *name], stdout=subprocess.PIPE, text=True, creationflags=NO_WINDOW)
+	r = subprocess.run(["/bin/sh", script, verb, str(os.getpid()), *name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=NO_WINDOW)
+	sys.stderr.write(r.stderr)
 	return r.stdout.strip() if r.returncode == 77 else ""
 
 

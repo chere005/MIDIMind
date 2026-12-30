@@ -24,7 +24,15 @@ are kept too: a take can be laid on the sender's tempo and bars. MIDI needs Chro
 or Firefox; Safari records video only. The microphone is recorded with no noise
 suppression, echo cancelling or gain control, so the clicks of switches survive.
 
-If the upload fails the take stays in the page: try again, or save the files locally.
+A take is kept in the browser's own storage from the first seconds of its recording until the
+server has confirmed all of it. Takes that are not in the takes folder yet are listed under the
+Record button, also after the page was closed or the computer failed: try again, save the video
+or the MIDI, or delete. The next take can be recorded meanwhile. A page that goes away in the
+middle of a recording costs about the last two seconds of it. If the browser has no room for a
+copy the page says so, and the take is then only in that page.
+
+If the camera or the microphone drops out, the recording stops, the page says when, and what was
+recorded until then is stored with `"cut_short": true` in `take.json`.
 
 ## Studio
 
@@ -62,7 +70,8 @@ and nothing is stored if `RECORDER_VOLUME` is set and not mounted.
 | Route | |
 |---|---|
 | `GET /api/projects`, `GET /api/takes?project=P` | what there is |
-| `POST /api/takes`, `PUT /api/takes/P/T/video`, `PUT /api/takes/P/T/meta` | storing a take |
+| `POST /api/takes`, `PUT /api/takes/P/T/video`, `PUT /api/takes/P/T/meta` | storing a take; the last one answers when all of it is on the disk, and answers the same again if the page asks again |
+| `GET /api/takes/P/T/upload` | what has arrived of a take, so that a broken upload can be taken up again |
 | `GET /api/takes/P/T` | one take: facts, presses, what was found in it, renders |
 | `GET /api/takes/P/T/video` | the video; answers Range requests, as do the renders |
 | `GET /api/takes/P/T/clicks/N` | the contact sheet of click N, from 0 |
@@ -105,10 +114,12 @@ The program that runs `recorder.py` is the one that must be allowed to read the 
 ## Tests
 
 	python3 tests/server_test.py                  the server, with a stand-in for the renderer
+	python3 tests/takes_test.py                   broken uploads, a full disk, two takes with one name
 	python3 tests/privacy_test.py                 nothing private or filmed is in Git
 	python3 tests/windows_test.py                 no script opens a console window on Windows
 	.venv/bin/python tests/studio_test.py         the Studio in a headless browser (needs ffmpeg)
 	.venv/bin/python tests/browser_test.py        records a take with a fake camera
+	.venv/bin/python tests/loss_test.py           no take is lost, whatever fails (needs ffprobe)
 
 `.venv` needs `playwright` and its Chromium. Each test starts its own server with throwaway takes,
 drawn when they are needed. `SHOTS=<folder>` keeps screenshots.

@@ -20,11 +20,18 @@
 	.row .bar { flex: 1; }
 	#level { background: var(--green); }
 	#midiLast { flex: 1; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	#swapped { margin-top: 12px; overflow-wrap: anywhere; }
 	#go { margin-top: 18px; }
 	#go.on { background: var(--text-muted); }
 	#status { margin-top: 12px; min-height: 22px; overflow-wrap: anywhere; }
-	#progress { margin-top: 8px; }
-	#after { margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+	#waiting { margin-top: 18px; }
+	#unsent li { padding: 12px 0; border-top: 1px solid var(--border); }
+	#unsent li:first-child { border-top: 0; }
+	#unsent li:last-child { padding-bottom: 0; }
+	#unsent b { overflow-wrap: anywhere; }
+	#unsent .state { margin-top: 2px; font-size: 13px; overflow-wrap: anywhere; }
+	#unsent .bar { margin-top: 8px; }
+	#unsent .do { margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; }
 	#playback { width: 100%; margin-top: 14px; border-radius: 10px; }
 	aside { align-self: start; }
 	#midiList li, #takes li { padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; display: flex; gap: 8px; align-items: center; }
@@ -46,13 +53,12 @@
 		</div>
 		<div class="row"><label>Mic</label><div class="bar"><i id="level"></i></div></div>
 		<div class="row"><label>MIDI</label><div id="midiLast">…</div></div>
+		<div id="swapped" class="bad" hidden></div>
 		<button id="go" class="primary" disabled>Record</button>
 		<div id="status"></div>
-		<div id="progress" class="bar" hidden><i></i></div>
-		<div id="after" hidden>
-			<button id="retry">Try the upload again</button>
-			<a class="button" id="saveVideo">Save the video here</a>
-			<a class="button" id="saveMidi">Save the MIDI here</a>
+		<div id="waiting" class="panel" hidden>
+			<h2>Not in the takes folder yet</h2>
+			<ul id="unsent"></ul>
 		</div>
 		<video id="playback" controls playsinline hidden></video>
 	</section>
@@ -86,16 +92,32 @@ const keep = {
 };
 const slug = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 
-let stream = null, recorder = null, chunks = [], recording = false, busy = false;
-let t0 = 0, wall0 = 0, startLag = null, tick = null, pending = null;
-let midi = null, midiEvents = [], midiClock = {}, tempo = {}, audio = null, analyser = null, source = null;
+let stream = null, turns = 0, opening = false, missed = false, current = null, latest = null, tick = null;  // current: the take being recorded
+let midi = null, tempo = {}, audio = null, analyser = null, source = null;
+const unsent = new Map();  // takes the recorder has not confirmed, by id
 
 function say(text, kind) { $('status').textContent = text; $('status').className = kind || ''; }
 
 // ---- camera and microphone
 
+const wish = { camera: '', mic: '' }, named = { camera: '', mic: '' };  // what was chosen, also while something else stands in for it
+let known = new Set();  // the devices there were at the last look
+const deviceKey = (kind, id, label) => kind + '|' + id + '|' + label;  // with the label: 'default' can become another microphone
+
+// Look again: has a chosen device come (back) since the last time?
+async function cameBack() {
+	const now = new Set((await navigator.mediaDevices.enumerateDevices()).map(d => deviceKey(d.kind === 'videoinput' ? 'camera' : d.kind === 'audioinput' ? 'mic' : d.kind, d.deviceId, d.label)));
+	const back = ['camera', 'mic'].some(k => { const key = deviceKey(k, wish[k], named[k]); return now.has(key) && !known.has(key); });
+	known = now;
+	return back;
+}
+const live = () => !!stream && stream.getTracks().every(t => t.readyState === 'live');
+
 async function openStream() {
-	if (recording) return;
+	if (current) return;
+	const turn = ++turns;
+	opening = true;
+	missed = false;
 	if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
 		$('notice').textContent = 'This browser cannot reach a camera from this page.';
 		return;
@@ -104,37 +126,81 @@ async function openStream() {
 	stream = null;
 	$('go').disabled = true;
 	const [w, h] = $('size').value.split('x').map(Number);
-	const cam = $('camera').value, mic = $('mic').value;
+	const cam = wish.camera, mic = wish.mic;
 	const video = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 60 } };
-	if (cam) video.deviceId = { exact: cam };
+	const chosen = cam ? { ...video, deviceId: { exact: cam } } : video;
 	// The clicks of the switches are what lines the take up: no processing that would eat them.
 	const sound = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-	if (mic && mic !== 'none') sound.deviceId = { exact: mic };
-	const tries = mic === 'none' ? [{ video, audio: false }] : [{ video, audio: sound }, { video: { width: video.width, height: video.height }, audio: true }, { video, audio: false }];
-	let problem = null;
+	const heard = mic && mic !== 'none' ? { ...sound, deviceId: { exact: mic } } : sound;
+	// The chosen camera counts most; another one stands in only when it is not there.
+	const tries = [[chosen, heard], [chosen, sound], [chosen, false], [video, heard], [video, sound], [video, false]].map(([v, a]) => ({ video: v, audio: mic === 'none' ? false : a }));
+	let problem = null, got = null;
+	const asked = new Set();
 	for (const want of tries) {
-		try { stream = await navigator.mediaDevices.getUserMedia(want); break; } catch (e) { problem = e; }
+		if (asked.has(JSON.stringify(want)) || (problem && problem.name === 'NotAllowedError' && want.audio)) continue;
+		asked.add(JSON.stringify(want));
+		try { got = await navigator.mediaDevices.getUserMedia(want); break; }
+		catch (e) { problem = e; if (e.name === 'NotAllowedError' && !want.audio) break; }
 	}
+	if (turn !== turns) {  // asked again meanwhile
+		if (got) got.getTracks().forEach(t => t.stop());
+		return;
+	}
+	stream = got;
+	opening = false;
+	$('swapped').hidden = true;
 	if (!stream) {
+		if (missed) setTimeout(openStream, 500);  // something was plugged in meanwhile
 		$('notice').hidden = false;
 		$('notice').textContent = problem && problem.name === 'NotAllowedError'
 			? 'The browser was not allowed to use the camera. Allow it for this page, then reload.'
 			: 'No camera found' + (problem ? ' (' + problem.name + ')' : '') + '. Plug one in, then reload.';
 		return;
 	}
+	for (const t of got.getTracks()) t.addEventListener('ended', () => dropped(got, t));
 	$('notice').hidden = true;
 	$('preview').srcObject = stream;
 	await fillDevices();
+	if (turn !== turns) return;
 	const v = stream.getVideoTracks()[0].getSettings();
 	const hasSound = stream.getAudioTracks().length > 0;
 	$('actual').textContent = (v.width || '?') + '×' + (v.height || '?') + (v.frameRate ? ' at ' + Math.round(v.frameRate) + ' fps' : '') +
 		(hasSound ? '' : '. No microphone: without the clicks the presses cannot be lined up by sound.');
+	const others = [];
+	for (const kind of ['camera', 'mic']) {
+		const t = kind === 'camera' ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0], id = t ? t.getSettings().deviceId || '' : 'none', label = t ? t.label : '';
+		if (!wish[kind] && t) wish[kind] = id;
+		if (!wish[kind] || (id === wish[kind] && (!named[kind] || named[kind] === label))) { if (wish[kind]) named[kind] = label; continue; }
+		others.push(kind === 'camera' ? 'The chosen camera could not be opened: this is ' + label + '.' : 'The chosen microphone could not be opened: ' + (t ? label + ' is used.' : 'there is no sound.'));
+	}
+	$('swapped').textContent = others.join(' ');
+	$('swapped').hidden = !others.length;
 	meter();
-	$('go').disabled = busy;
+	$('go').disabled = false;
+	if (await cameBack() && others.length && turn === turns) setTimeout(openStream, 500);  // while the other one was being opened
+}
+
+async function devicesChanged() {
+	if (current) return;
+	if (opening) { missed = true; return; }
+	if (!live()) { openStream(); return; }
+	const back = await cameBack();
+	if (current || opening) return;
+	if (back && !$('swapped').hidden) { openStream(); return; }
+	if (live()) fillDevices();
+}
+
+function dropped(from, track) {
+	if (from !== stream) return;
+	const kind = track.kind === 'video' ? 'camera' : 'mic';
+	known.delete(deviceKey(kind, wish[kind], named[kind]));
+	if (current) stop(track.kind === 'video' ? 'The camera stopped' : 'The microphone stopped');
+	else setTimeout(() => { if (from === stream) openStream(); }, 500);
 }
 
 async function fillDevices() {
 	const all = await navigator.mediaDevices.enumerateDevices();
+	if (!stream) return;
 	const using = kind => { const t = kind === 'videoinput' ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0]; return t ? t.getSettings().deviceId : ''; };
 	const fill = (select, kind, extra) => {
 		const chosen = using(kind);
@@ -142,6 +208,7 @@ async function fillDevices() {
 		all.filter(d => d.kind === kind).forEach((d, i) => {
 			const o = document.createElement('option');
 			o.value = d.deviceId;
+			o.dataset.label = d.label;
 			o.textContent = d.label || (kind === 'videoinput' ? 'Camera ' : 'Microphone ') + (i + 1);
 			select.appendChild(o);
 		});
@@ -234,13 +301,13 @@ function onMidi(input, e) {
 		const t = tempo[input.id] = tempo[input.id] || [];
 		t.push(at);
 		if (t.length > 49) t.shift();
-		if (recording) (midiClock[input.id] = midiClock[input.id] || []).push(Math.round((at - t0) * 10) / 10);
+		if (current) (current.clock[input.id] = current.clock[input.id] || []).push(Math.round((at - current.t0) * 10) / 10);
 		return;
 	}
-	if (recording) midiEvents.push([Math.round((at - t0) * 10) / 10, input.id, Array.from(d)]);
+	if (current) current.events.push([Math.round((at - current.t0) * 10) / 10, input.id, Array.from(d)]);
 	const dot = $('dot-' + input.id);
 	if (dot) { dot.className = 'hit'; setTimeout(() => { dot.className = ''; }, 150); }
-	$('midiLast').textContent = describe(d) + '   ' + (input.name || '') + (recording ? '   (' + midiEvents.length + ' logged)' : '');
+	$('midiLast').textContent = describe(d) + '   ' + (input.name || '') + (current ? '   (' + current.events.length + ' logged)' : '');
 }
 
 function bpmNow() {
@@ -252,6 +319,148 @@ function bpmNow() {
 	return null;
 }
 
+// ---- the takes this browser keeps until the recorder has them
+//
+// Every second of a recording goes into the browser's own database as it is made, so a closed page or a
+// crash costs about two seconds at most. A take leaves it when the recorder has confirmed the whole take, or when
+// a person deletes it. In `takes`: {id, state, server, meta, size}; in `parts`, by [id, n]: {blob, events, clock}.
+
+let db = null;
+function openDb() {
+	db = db || new Promise((ok, no) => {
+		const r = indexedDB.open('recorder', 1);
+		r.onupgradeneeded = () => { r.result.createObjectStore('takes', { keyPath: 'id' }); r.result.createObjectStore('parts'); };
+		r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); db = null; }; r.result.onclose = () => { db = null; }; ok(r.result); };
+		r.onerror = () => no(r.error);
+	}).catch(e => { db = null; throw e; });
+	return db;
+}
+
+async function inDb(mode, work) {
+	const d = await openDb();
+	return new Promise((ok, no) => {
+		const t = d.transaction(['takes', 'parts'], mode, { durability: 'strict' });
+		let r;
+		t.oncomplete = () => ok(r && r.result);
+		t.onabort = () => no(t.error || new Error('the browser could not store it'));
+		try { r = work(t.objectStore('takes'), t.objectStore('parts')); } catch (e) { t.abort(); no(e); }
+	});
+}
+
+const partsOf = id => IDBKeyRange.bound([id], [id, []]);
+// One tab at a time has a take: the others wait until that tab is closed.
+function claim(take) {
+	if (!navigator.locks) return Promise.resolve();
+	return new Promise(ok => {
+		navigator.locks.request('recorder-take-' + take.id, () => new Promise(release => { take.release = release; ok(); })).catch(ok);
+	});
+}
+
+// Database work for one take happens in order. What fails is remembered in take.unkept.
+function onDisk(take, work) {
+	take.disk = take.disk.then(work).catch(e => { take.unkept = e || new Error('unknown'); }).then(() => show(take));
+	return take.disk;
+}
+
+// Stores what is not stored yet; after a failure the next call has the rest to store as well.
+function hold(take, force) {
+	return onDisk(take, async () => {
+		if (take.going || (!force && performance.now() < (take.retry || 0))) return;
+		const chunks = take.chunks.length, events = take.events.length, clock = {}, part = { blob: null, events: take.events.slice(take.saved.events), clock: {} };
+		if (chunks > take.saved.chunks) part.blob = new Blob(take.chunks.slice(take.saved.chunks));
+		for (const id in take.clock) {
+			clock[id] = take.clock[id].length;
+			if (clock[id] > (take.saved.clock[id] || 0)) part.clock[id] = take.clock[id].slice(take.saved.clock[id] || 0);
+		}
+		if (current === take) take.meta = facts(take);
+		const size = take.blob ? take.blob.size : null, news = part.blob || part.events.length || Object.keys(part.clock).length;
+		try {
+			await inDb('readwrite', (takes, parts) => {
+				if (news) parts.put(part, [take.id, take.count]);
+				takes.put({ id: take.id, state: take.blob ? 'whole' : 'recording', server: take.server, meta: take.meta, size });
+			});
+		} catch (e) {
+			take.retry = performance.now() + 5000;
+			unsafe(take, e.name);
+			throw e;
+		}
+		if (news) take.count++;
+		take.saved = { chunks, events, clock };
+		take.safe = performance.now();
+		take.unkept = null;
+		if (take.warned && current === take) say('Recording. This browser keeps a copy again.');
+		take.warned = false;
+		take.kept = size !== null && size === take.blob.size;
+	});
+}
+
+function unsafe(take, why) {
+	if (current !== take || take.warned) return;
+	take.warned = 'Recording, but this browser cannot keep a copy (' + why + '). Leave the page open until the take is saved.';
+	say(take.warned, 'bad');
+}
+const sayGoing = (take, text) => take.warned ? say(take.warned, 'bad') : say(text);
+
+// The recorder has the take, or a person does not want it.
+async function forget(take) {
+	take.going = true;
+	ending.delete(take);
+	show(take);
+	const gone = onDisk(take, () => inDb('readwrite', (takes, parts) => { parts.delete(partsOf(take.id)); takes.delete(take.id); }));
+	await Promise.race([gone, new Promise(ok => setTimeout(ok, 5000))]);  // shown until then: a page closed sooner would bring it back
+	if (take.release) take.release();
+	unsent.delete(take.id);
+	if (take.item) take.item.li.remove();
+	for (const u of take.urls || []) URL.revokeObjectURL(u);
+	$('waiting').hidden = !unsent.size;
+}
+
+// The takes an earlier visit left behind: not sent, or cut short when the page went away.
+async function recall() {
+	let ids = [];
+	try { ids = await inDb('readonly', takes => takes.getAllKeys()); } catch (e) { say('Takes kept in this browser could not be looked up (' + e.name + '). Reload to try again.', 'bad'); return; }
+	for (const id of ids) bringBack({ id, disk: Promise.resolve(), events: [], clock: {}, count: 0 });
+}
+
+async function bringBack(take) {
+	await claim(take);
+	if (unsent.has(take.id)) return;
+	try {
+		const kept = await inDb('readonly', takes => takes.get(take.id));
+		if (!kept) { if (take.release) take.release(); return; }  // the tab that had it has sent it
+		const keys = await inDb('readonly', (takes, parts) => parts.getAllKeys(partsOf(take.id)));
+		const parts = await inDb('readonly', (takes, all) => all.getAll(partsOf(take.id)));
+		const blobs = [], clocks = {};
+		for (let n = 0; n < parts.length && keys[n][1] === n; n++) {
+			if (parts[n].blob) blobs.push(parts[n].blob);
+			for (const e of parts[n].events) take.events.push(e);
+			for (const i in parts[n].clock) take.clock[i] = (take.clock[i] || []).concat(parts[n].clock[i]);
+			take.count = n + 1;
+		}
+		for (const i in take.clock) clocks[i] = take.clock[i].length;
+		take.meta = kept.meta;
+		take.server = kept.server && kept.server.project && kept.server.id ? kept.server : null;
+		take.kept = true;
+		take.blob = new Blob(blobs, { type: take.meta.container.split(';')[0] });
+		take.chunks = [take.blob];
+		take.saved = { chunks: 1, events: take.events.length, clock: clocks };
+		if (!take.blob.size && !take.events.length) { forget(take); return; }
+		if (kept.state !== 'whole') { take.meta.cut_short = true; take.note = 'The page went away while this was being recorded; this is what was recorded until then.'; }
+		else if (kept.size !== take.blob.size) { take.meta.cut_short = true; take.note = 'The browser has lost a part of this take; this is what is left of it.'; }
+	} catch (e) {
+		say('A take kept in this browser could not be read (' + e.name + '). It is still there: reload to try again.', 'bad');
+		if (take.release) take.release();
+		return;
+	}
+	list(take);
+	if (take.server) {  // it may have arrived just before the page went away
+		try {
+			const there = await api('GET', address(take) + '/upload');
+			if (there.stored && there.key === take.id && there.bytes === take.blob.size && !take.sending) { await forget(take); loadTakes(); }
+		} catch (e) {}
+	}
+}
+
 // ---- recording
 
 function pickType() {
@@ -259,125 +468,288 @@ function pickType() {
 	return want.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 }
 
+const length = s => Math.floor(s / 60) + ':' + String(Math.floor(s) % 60).padStart(2, '0');
+
 function start() {
-	if (!stream || recording || busy) return;
+	if (!stream || current) return;
+	if (!live()) { say('The camera or the microphone was gone, so nothing is being recorded. It is opened again: press Record once more.', 'bad'); openStream(); return; }
 	if (!window.MediaRecorder) { say('This browser cannot record. Use Chrome, Edge, Firefox or Safari.', 'bad'); return; }
 	const type = pickType(), options = { videoBitsPerSecond: 8000000, audioBitsPerSecond: 256000 };
+	options.videoKeyFrameIntervalDuration = 1000;  // Chrome hands over MP4 only at key frames, else 5 seconds apart
 	if (type) options.mimeType = type;
-	try { recorder = new MediaRecorder(stream, options); }
-	catch (e) { say('Recording could not start: ' + e.message, 'bad'); return; }
-	chunks = []; midiEvents = []; midiClock = {}; startLag = null; pending = null;
-	recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-	recorder.onstart = () => { startLag = performance.now() - t0; };
-	recorder.onerror = e => { say('The recording stopped: ' + ((e.error && e.error.message) || 'unknown problem'), 'bad'); };
-	recorder.onstop = finish;
-	t0 = performance.now(); wall0 = Date.now();
-	recording = true;
-	recorder.start(1000);
+	const v = stream.getVideoTracks()[0], a = stream.getAudioTracks()[0], size = v ? v.getSettings() : {};
+	const take = {
+		id: window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2),
+		camera: v ? v.label : null, microphone: a ? a.label : null, width: size.width || null, height: size.height || null, frameRate: size.frameRate || null,
+		chunks: [], bytes: 0, events: [], clock: {}, gaps: [], count: 0, saved: { chunks: 0, events: 0, clock: {} }, startLag: null, server: null, fresh: true,
+	};
+	let recorder;
+	try {
+		recorder = take.recorder = new MediaRecorder(stream, options);
+		recorder.ondataavailable = e => {
+			if (!e.data || !e.data.size) return;
+			take.heard = performance.now();
+			take.bytes += e.data.size;
+			take.chunks.push(e.data);
+			hold(take);
+		};
+		recorder.onstart = () => { take.startLag = performance.now() - take.t0; };
+		recorder.onerror = e => { if (current === take) stop('The recording failed (' + ((e.error && e.error.message) || 'unknown problem') + ')'); };
+		recorder.onstop = () => {  // by itself when the camera and the microphone are gone
+			if (current === take) stop('The camera and the microphone stopped');
+			finish(take);
+		};
+		take.t0 = take.heard = take.safe = performance.now(); take.wall0 = Date.now();
+		take.disk = claim(take);
+		current = latest = take;
+		recorder.start(1000);
+	} catch (e) {
+		current = null;
+		take.disk = Promise.resolve();
+		if (take.release) take.release();
+		say('Recording could not start: ' + e.message, 'bad');
+		return;
+	}
+	ending.add(take);
+	for (const t of stream.getTracks()) {  // the picture or the sound can stop for a while with the device still there
+		const what = t.kind === 'video' ? 'camera' : 'microphone';
+		t.onmute = () => { if (current === take) { gap(take, what); say('Nothing comes from the ' + what + ' right now: what you play may not be recorded.', 'bad'); } };
+		t.onunmute = () => { if (current === take && gapEnds(take, what)) sayGoing(take, 'Recording. The ' + what + ' is back.'); };
+	}
+	if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});  // not to be cleared to make room
 	$('go').textContent = 'Stop'; $('go').classList.add('on');
-	$('badge').hidden = false; $('after').hidden = true; $('progress').hidden = true; $('playback').hidden = true;
+	$('badge').hidden = false; $('playback').hidden = true; $('playback').pause();
 	for (const id of ['camera', 'mic', 'size']) $(id).disabled = true;
 	say('Recording. Press the switches; keep their clicks audible.');
+	for (const t of stream.getTracks()) if (t.muted) t.onmute();
 	tick = setInterval(() => {
-		const s = Math.floor((performance.now() - t0) / 1000), bpm = bpmNow();
-		$('clock').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + (bpm ? '   ' + bpm.toFixed(1) + ' BPM' : '');
+		const now = performance.now(), bpm = bpmNow(), quiet = now - take.heard > 15000;
+		$('clock').textContent = length((now - take.t0) / 1000) + (bpm ? '   ' + bpm.toFixed(1) + ' BPM' : '');
+		if (quiet !== !!take.quiet) {
+			take.quiet = quiet;
+			if (quiet) { gap(take, 'recording', take.heard); say('Nothing has come from the camera for 15 seconds: what you play now may not be recorded.', 'bad'); }
+			else { gapEnds(take, 'recording'); sayGoing(take, 'Recording again.'); }
+		}
+		if (take.saved.chunks < take.chunks.length && now - take.safe > 8000) unsafe(take, 'it does not answer');
+		if (take.bytes > 7e9 && !take.large) { take.large = true; say('This take is almost too large to send (8 GB). Press Stop, then Record to go on in a new one.', 'bad'); }
 	}, 250);
 }
 
-function stop() {
-	if (!recording) return;
-	recording = false;
-	clearInterval(tick);
-	recorder.stop();
-	$('go').textContent = 'Record'; $('go').classList.remove('on');
-	$('badge').hidden = true;
-	for (const id of ['camera', 'mic', 'size']) $(id).disabled = false;
+// Stretches without picture or sound, in ms like the MIDI, for take.json.
+const since = (take, at) => Math.round((at === undefined ? performance.now() : at) - take.t0);
+function gap(take, what, from) { if (!take.gaps.some(g => g.what === what && g.to === null)) take.gaps.push({ what, from: since(take, from), to: null }); }
+function gapEnds(take, what) {
+	const g = take.gaps.find(g => g.what === what && g.to === null);
+	if (g) g.to = since(take);
+	return !!g;
 }
 
-function finish() {
-	const seconds = (performance.now() - t0) / 1000;
-	const type = (recorder.mimeType || 'video/webm').split(';')[0];
-	const blob = new Blob(chunks, { type });
-	chunks = [];
-	if (!blob.size) { say('Nothing was recorded.', 'bad'); return; }
-	const v = stream.getVideoTracks()[0], a = stream.getAudioTracks()[0];
-	const names = {};
+// What take.json will say, without the MIDI; also kept every second, for a page that goes away.
+function facts(take) {
+	const names = {}, bpm = bpmNow(), type = take.recorder.mimeType || 'video/webm';
 	if (midi) midi.inputs.forEach(i => { names[i.id] = i.name || i.id; });
-	const bpm = bpmNow();
-	pending = {
-		blob,
+	return {
+		key: take.id,
 		project: slug($('project').value) || 'unsorted',
 		name: $('name').value,
-		meta: {
-			project: slug($('project').value) || 'unsorted',
-			name: $('name').value,
-			started: new Date(wall0).toISOString(),
-			seconds: Math.round(seconds * 1000) / 1000,
-			container: recorder.mimeType || type,
-			camera: v ? v.label : null, microphone: a ? a.label : null,
-			width: v ? v.getSettings().width : null, height: v ? v.getSettings().height : null, frame_rate: v ? v.getSettings().frameRate : null,
-			start_lag_ms: startLag === null ? null : Math.round(startLag * 10) / 10,
-			clock_bpm: bpm ? Math.round(bpm * 100) / 100 : null,
-			browser: navigator.userAgent,
-			midi: { inputs: names, events: midiEvents, clock: midiClock },
-		},
+		started: new Date(take.wall0).toISOString(),
+		seconds: Math.round(performance.now() - take.t0) / 1000,
+		container: type,
+		camera: take.camera, microphone: take.microphone,
+		width: take.width, height: take.height, frame_rate: take.frameRate,
+		start_lag_ms: take.startLag === null ? null : Math.round(take.startLag * 10) / 10,
+		clock_bpm: bpm ? Math.round(bpm * 100) / 100 : null,
+		browser: navigator.userAgent,
+		...(take.gaps.length ? { gaps: take.gaps.map(g => ({ ...g })) } : {}),
+		inputs: names,
 	};
-	$('playback').src = URL.createObjectURL(blob);
-	$('playback').hidden = false;
-	$('saveVideo').href = $('playback').src;
-	$('saveVideo').download = 'take.' + (type.indexOf('mp4') > 0 ? 'mp4' : 'webm');
-	$('saveMidi').href = URL.createObjectURL(new Blob([JSON.stringify(pending.meta.midi)], { type: 'application/json' }));
-	$('saveMidi').download = 'take.midi.json';
-	upload();
 }
 
+// By the button, or because of `why`. What was recorded is taken care of by finish().
+function stop(why) {
+	const take = current;
+	if (!take) return;
+	for (const g of take.gaps) if (g.to === null) g.to = since(take);
+	take.meta = facts(take);
+	if (take.gaps.length) take.note = 'For ' + Math.ceil(Math.max(...take.gaps.map(g => g.to - g.from)) / 1000) + ' s nothing came from the ' + (take.gaps[0].what === 'microphone' ? 'microphone.' : 'camera.');
+	if (why) { take.why = why + ', so the recording stopped at ' + length(take.meta.seconds) + '.'; take.meta.cut_short = true; }
+	current = null;
+	clearInterval(tick);
+	$('go').textContent = 'Record'; $('go').classList.remove('on');
+	$('badge').hidden = true;
+	$('name').value = '';
+	for (const id of ['camera', 'mic', 'size']) $(id).disabled = false;
+	if (why) say(take.why, 'bad');
+	setTimeout(() => { if (!take.ended) headline(take, 'The browser has not handed over the end of the take yet. Leave the page open.', 'bad'); }, 10000);
+	setTimeout(() => finish(take, true), 60000);
+	try { if (take.recorder.state !== 'inactive') take.recorder.stop(); } catch (e) { finish(take); }
+}
+
+const ending = new Set();  // takes whose last data has not come from the browser
+
+// `early`: the browser never said that it stopped. What there is can be saved, but is not sent by itself: the end may still come.
+function finish(take, early) {
+	if (take.ended || (early && take.blob)) return;
+	if (!early) { take.ended = true; ending.delete(take); }
+	const before = take.blob;
+	take.blob = new Blob(take.chunks, { type: take.meta.container.split(';')[0] });
+	if (early) { take.meta.cut_short = true; take.lacks = 'The browser has not handed over the end of it. Should it never come, save the video here.'; }
+	else if (take.lacks) { take.lacks = null; take.meta.cut_short = !!take.why; }
+	if (!take.blob.size && !take.events.length) {
+		if (early) { take.blob = null; return; }
+		say((take.why ? take.why + ' ' : '') + 'Nothing was recorded.', 'bad');
+		forget(take);
+	} else if (!take.going) {
+		take.kept = false;
+		hold(take, true);
+		if (take.item) links(take); else list(take);
+		if (latest === take && take.blob.size && !(before && before.size === take.blob.size)) {
+			if ($('playback').src) URL.revokeObjectURL($('playback').src);
+			$('playback').src = URL.createObjectURL(take.blob);
+			$('playback').hidden = !!current;
+		}
+		if (!early) send(take);
+	}
+	if (!current && !opening) devicesChanged();  // also what came back during the recording
+}
+
+// ---- takes that are not in the takes folder yet
+
+const megabytes = take => (take.blob.size / 1048576).toFixed(1) + ' MB';
+
+function list(take) {
+	const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+	const m = take.meta, when = new Date(m.started), two = n => String(n).padStart(2, '0');
+	const day = when.getFullYear() + '-' + two(when.getMonth() + 1) + '-' + two(when.getDate());
+	const file = [m.project, day, two(when.getHours()) + two(when.getMinutes()) + two(when.getSeconds()), slug(m.name)].filter(Boolean).join('-');
+	take.file = file;
+	const li = make('li'), state = make('div', 'state'), bar = make('div', 'bar'), row = make('div', 'do');
+	const again = make('button', 'again', 'Try again'), video = make('a', 'button saveVideo', 'Save the video'), presses = make('a', 'button saveMidi', 'Save the MIDI'), drop = make('button', 'drop', 'Delete');
+	again.onclick = () => { latest = take; send(take); };
+	drop.onclick = () => { if (confirm('Delete this take? It is not in the takes folder, so it cannot be brought back.')) forget(take); };
+	bar.appendChild(make('i'));
+	row.append(again, video, presses, drop);
+	li.append(make('b', '', m.name || 'Take'), make('span', 'hint', '   ' + [m.project, day + ' ' + two(when.getHours()) + ':' + two(when.getMinutes()), length(m.seconds), megabytes(take)].join(' · ')), state, bar, row);
+	take.item = { li, state, bar, again, drop, video, presses };
+	take.listed = performance.now();
+	setTimeout(() => show(take), 5000);
+	links(take);
+	unsent.set(take.id, take);
+	$('unsent').appendChild(li);
+	show(take);
+}
+
+function links(take) {
+	const link = (a, blob, name) => { a.href = URL.createObjectURL(blob); a.download = name; take.urls.push(a.href); };
+	for (const u of take.urls || []) URL.revokeObjectURL(u);
+	take.urls = [];
+	link(take.item.video, take.blob, take.file + (take.blob.type.indexOf('mp4') > 0 ? '.mp4' : '.webm'));
+	link(take.item.presses, new Blob([JSON.stringify({ inputs: take.meta.inputs, events: take.events, clock: take.clock })], { type: 'application/json' }), take.file + '.midi.json');
+	take.item.video.hidden = !take.blob.size;
+}
+
+function show(take) {
+	$('waiting').hidden = !unsent.size;
+	if (!unsent.has(take.id)) return;
+	const i = take.item, where = take.kept ? 'It is kept in this browser until it is saved.' : take.unkept || performance.now() - take.listed > 4000 ? 'It is only in this page: leave the page open until it is saved.' : '';
+	i.state.textContent = [take.problem ? 'Not saved yet: ' + take.problem + '.' : take.sending ? 'Sending ' + megabytes(take) + '…' : 'Not saved yet.', take.why, take.note, take.lacks, where, take.lacks && take.kept ? 'Reloading the page lets you send what there is.' : ''].filter(Boolean).join(' ');
+	i.state.className = 'state ' + (take.problem || !take.sending ? 'bad' : 'hint');
+	i.bar.hidden = !take.sending;
+	i.drop.disabled = !!(take.sending || take.going);
+	i.again.disabled = i.drop.disabled || !take.blob.size || ending.has(take);  // sent now, it would lose its end
+}
+
+// ---- sending
+
+let PATIENCE = 120000;  // ms without a sign of life before a try is given up
+
 function api(method, url, body) {
-	return fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
-		.then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || r.status); return j; }));
+	const c = new AbortController(), timer = setTimeout(() => c.abort(), PATIENCE);
+	return fetch(url, { method, signal: c.signal, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
+		.catch(() => { throw new Error('the recorder could not be reached'); })
+		.then(r => r.json().catch(() => null).then(j => {
+			if (!r.ok) throw Object.assign(new Error((j && j.error) || 'the recorder answered ' + r.status), { status: r.status });
+			if (!j || typeof j !== 'object') throw new Error('the answer of the recorder could not be read');
+			return j;
+		}))
+		.finally(() => clearTimeout(timer));
 }
 
 function sendFile(url, blob, onPart) {
 	return new Promise((done, fail) => {
 		const x = new XMLHttpRequest();
+		let timer = null;
+		const alive = () => { clearTimeout(timer); timer = setTimeout(() => x.abort(), PATIENCE); };
 		x.open('PUT', url);
 		x.setRequestHeader('Content-Type', blob.type);
-		x.upload.onprogress = e => { if (e.lengthComputable) onPart(e.loaded / e.total); };
+		x.upload.onprogress = e => { alive(); if (e.lengthComputable) onPart(e.loaded / e.total); };
 		x.onload = () => {
 			let j = {};
 			try { j = JSON.parse(x.responseText); } catch (e) {}
-			if (x.status < 300) done(j); else fail(new Error(j.error || 'the recorder answered ' + x.status));
+			if (x.status >= 200 && x.status < 300) done(j); else fail(new Error(j.error || 'the recorder answered ' + x.status));
 		};
 		x.onerror = () => fail(new Error('the recorder could not be reached'));
+		x.onabort = () => fail(new Error('the recorder stopped answering'));
+		x.onloadend = () => clearTimeout(timer);
+		alive();
 		x.send(blob);
 	});
 }
 
-async function upload() {
-	if (!pending || busy) return;
-	busy = true;
-	$('go').disabled = true; $('after').hidden = true;
-	$('progress').hidden = false; $('progress').firstChild.style.width = '0';
-	const mb = (pending.blob.size / 1048576).toFixed(1);
-	say('Sending ' + mb + ' MB…');
+const address = take => '/api/takes/' + take.server.project + '/' + take.server.id;
+let line = Promise.resolve();  // one take is sent at a time, also while the next one is recorded
+
+function send(take) {
+	if (take.sending || take.going || ending.has(take)) return;
+	if (!take.blob.size) {
+		take.problem = 'no video was recorded, only its MIDI, which you can save here';
+		headline(take, 'No video was recorded. The MIDI is below.', 'bad');
+		show(take);
+		return;
+	}
+	if (!take.kept) hold(take, true);
+	take.sending = true;
+	take.problem = null;
+	take.item.bar.firstChild.style.width = '0';
+	show(take);
+	headline(take, 'Sending ' + megabytes(take) + '…');
+	line = line.then(() => deliver(take));
+}
+
+// The large line under the button is about the newest take, unless another is being recorded.
+function headline(take, text, kind) { if (!current && latest === take) say((take.why ? take.why + ' ' : '') + text, take.why ? 'bad' : kind); }
+
+async function deliver(take) {
+	const size = take.blob.size;
 	try {
-		if (!pending.take) pending.take = await api('POST', '/api/takes', { project: pending.project, name: pending.name });
-		const base = '/api/takes/' + pending.take.project + '/' + pending.take.id;
-		if (!pending.sent) {
-			await sendFile(base + '/video', pending.blob, part => { $('progress').firstChild.style.width = (part * 100) + '%'; });
-			pending.sent = true;
+		let there = null;
+		if (take.server) {  // tried before: what has arrived?
+			try { there = await api('GET', address(take) + '/upload'); } catch (e) { if (e.status !== 404) throw e; }
+			if (!there || (there.stored && (there.key !== take.id || there.bytes !== size))) take.server = there = null;  // that folder is gone, or is not this take's
 		}
-		const stored = await api('PUT', base + '/meta', pending.meta);
-		say('Saved: ' + pending.take.path + '   (' + mb + ' MB, ' + pending.meta.seconds.toFixed(1) + ' s, ' + stored.midi_messages + ' MIDI messages)', 'good');
-		pending = null;
-		$('name').value = '';
+		if (!take.server) {
+			const made = await api('POST', '/api/takes', { project: take.meta.project, name: take.meta.name, bytes: size });
+			if (!made.project || !made.id) throw new Error('the recorder did not say where the take goes');
+			take.server = made;
+			hold(take, true);  // to go on with the same folder after a reload
+		}
+		if (!there || there.bytes !== size) await sendFile(address(take) + '/video', take.blob, part => { take.item.bar.firstChild.style.width = (part * 100) + '%'; });
+		const { inputs, ...meta } = take.meta;
+		const stored = await api('PUT', address(take) + '/meta', Object.assign(meta, { bytes: size, midi: { inputs, events: take.events, clock: take.clock } }));
+		if (stored.stored !== true || stored.bytes !== size || stored.midi_events !== take.events.length) throw new Error('the recorder did not confirm the whole take');
+		if (take.blob.size !== size) {  // the browser handed over the end meanwhile
+			take.server = null;
+			throw new Error('more of the take has come from the browser: send it again');
+		}
+		headline(take, 'Saved: ' + take.server.path + '   (' + megabytes(take) + ', ' + take.meta.seconds.toFixed(1) + ' s, ' + stored.midi_messages + ' MIDI messages)', 'good');
+		await forget(take);
 		loadTakes(); loadProjects();
 	} catch (e) {
-		say('Not saved yet: ' + e.message + '. The take is still in this page.', 'bad');
-		$('after').hidden = false;
+		take.problem = e.message;
+		headline(take, 'Not saved yet: ' + e.message + '. The take is below; you can record the next one.', 'bad');
 	}
-	$('progress').hidden = true;
-	busy = false;
-	$('go').disabled = !stream;
+	take.sending = false;
+	show(take);
 }
 
 // ---- projects and takes
@@ -393,10 +765,11 @@ async function loadProjects() {
 async function loadTakes() {
 	const project = slug($('project').value) || 'unsorted';
 	$('where').textContent = 'takes/' + project + '/';
-	$('takes').textContent = '';
 	$('toStudio').href = '/studio#' + project;
 	try {
 		const j = await api('GET', '/api/takes?project=' + encodeURIComponent(project));
+		if (project !== (slug($('project').value) || 'unsorted')) return;
+		$('takes').textContent = '';
 		for (const t of j.takes) {
 			const li = document.createElement('li'), s = document.createElement('span'), a = document.createElement('a');
 			a.textContent = t.id;
@@ -408,7 +781,7 @@ async function loadTakes() {
 			$('takes').appendChild(li);
 		}
 		if (!j.takes.length) { const li = document.createElement('li'); li.textContent = 'None yet.'; $('takes').appendChild(li); }
-	} catch (e) {}
+	} catch (e) { $('takes').textContent = ''; }
 }
 
 // ---- wiring
@@ -417,10 +790,8 @@ $('project').value = keep.get('project', 'demo');
 $('size').value = keep.get('size', '1920x1080');
 $('project').addEventListener('change', () => { $('project').value = slug($('project').value); keep.set('project', $('project').value); loadTakes(); });
 $('size').addEventListener('change', () => { keep.set('size', $('size').value); openStream(); });
-$('camera').addEventListener('change', openStream);
-$('mic').addEventListener('change', openStream);
-$('go').addEventListener('click', () => { if (audio && audio.state === 'suspended') audio.resume(); recording ? stop() : start(); });
-$('retry').addEventListener('click', upload);
+for (const id of ['camera', 'mic']) $(id).addEventListener('change', () => { wish[id] = $(id).value; const o = $(id).selectedOptions[0]; named[id] = o && $(id).value !== 'none' && o.dataset.label || ''; openStream(); });
+$('go').addEventListener('click', () => { if (audio && audio.state === 'suspended') audio.resume(); current ? stop() : start(); });
 $('midiAsk').addEventListener('click', openMidi);
 document.addEventListener('keydown', e => {
 	if (e.code !== 'Space' || e.repeat || /^(INPUT|SELECT|TEXTAREA|BUTTON|VIDEO)$/.test(e.target.tagName)) return;
@@ -428,10 +799,12 @@ document.addEventListener('keydown', e => {
 	$('go').click();
 });
 document.addEventListener('pointerdown', () => { if (audio && audio.state === 'suspended') audio.resume(); });
-window.addEventListener('beforeunload', e => { if (recording || pending) { e.preventDefault(); e.returnValue = ''; } });
-if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => { if (stream && !recording) fillDevices(); });
+window.addEventListener('beforeunload', e => {  // not for a take that an earlier visit left here and that is kept
+	if (current || ending.size || Array.from(unsent.values()).some(t => t.fresh || t.sending || !t.kept)) { e.preventDefault(); e.returnValue = ''; }
+});
+if (navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', devicesChanged);
 
-loadProjects(); loadTakes(); openStream(); openMidi(); drawLevel();
+recall(); loadProjects(); loadTakes(); openStream(); openMidi(); drawLevel();
 </script>
 </body>
 </html>

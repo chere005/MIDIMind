@@ -17,25 +17,30 @@ Environment: RECORDER_ROOT (the takes folder; required, and never inside this re
 that must be mounted before anything is stored), RECORDER_PORT; for the Studio
 MIDIMIND_VIDEO (the video folder), MIDIMIND_PYTHON (default its .venv), MIDIMIND_CACHE (default ~/Library/Caches/MIDIMind/jobs).
 """
+import errno
 import json
 import os
 import re
 import shutil
 import signal
 import sys
+import threading
 import time
 import urllib.parse
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from studio import Refused, Studio, read_json, write_json
+from studio import Refused, Studio, read_json, settle, settle_folder, write_json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("RECORDER_ROOT", "")
 VOLUME = os.environ.get("RECORDER_VOLUME", "")
 PORT = int(os.environ.get("RECORDER_PORT", "8771"))
-MAX_VIDEO = 8 << 30
+MAX_VIDEO = 8 * 10**9  # as in Caddyfile
 MAX_META = 64 << 20
 SPARE = 1 << 30  # never fill the disk to the last byte
+STALL = 120  # seconds an upload may send nothing before it is given up
+FULL = "the takes folder is too full for this take"
 VIDEO_TYPES = {"video/webm": "webm", "video/mp4": "mp4", "video/x-matroska": "mkv", "video/quicktime": "mov"}
 TAKE_ID = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{6}(-[a-z0-9-]+)?$")
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -48,6 +53,8 @@ FILES = {
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
 	".webm": "video/webm", ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".mov": "video/quicktime"}
 STUDIO = None  # made by main()
+ARRIVING = set()  # the files that uploads are being written to
+STORING = threading.Lock()  # held while a take's files are put in place
 
 
 def slug(text, fallback=""):
@@ -103,10 +110,56 @@ def write_mid(path, events):
 		track += varlen(tick - last) + data
 		last = tick
 	track += b"\x00\xff\x2f\x00"
-	with open(path, "wb") as f:
+	with open(path + ".part", "wb") as f:
 		f.write(b"MThd" + (6).to_bytes(4, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big") + (500).to_bytes(2, "big"))
 		f.write(b"MTrk" + len(track).to_bytes(4, "big") + bytes(track))
+		settle(f)
+	os.replace(path + ".part", path)
 	return len(notes)
+
+
+def room_for(folder, size):
+	if shutil.disk_usage(folder).free < size + SPARE:
+		raise Refused(507, FULL)
+
+
+def new_take(project, name):
+	"""A folder of its own for a take, also when others with its name are made in the same second."""
+	stamp, n = time.strftime("%Y-%m-%d-%H%M%S"), 1
+	while True:
+		take = "-".join([stamp] + ([name] if name else []) + ([str(n)] if n > 1 else []))
+		folder = take_dir(project, take, must_exist=False)
+		os.makedirs(os.path.dirname(folder), exist_ok=True)
+		try:
+			os.mkdir(folder)
+		except FileExistsError:
+			n += 1
+			continue
+		settle_folder(os.path.dirname(folder))
+		settle_folder(storage())
+		return take
+
+
+def arrived(folder):
+	"""The video of a take that has come in whole, or None."""
+	return next((n for n in sorted(os.listdir(folder)) if n.startswith("take.") and n.rsplit(".", 1)[1] in VIDEO_TYPES.values()), None)
+
+
+def upload_state(folder):
+	"""What the page asks before it sends a take again, and before it lets go of its own copy."""
+	video, stored = arrived(folder), os.path.exists(os.path.join(folder, "take.json"))
+	meta = read_json(os.path.join(folder, "take.json")) if stored else None
+	return {"stored": stored, "key": meta.get("key") if isinstance(meta, dict) else None, "video": video,
+		"bytes": os.path.getsize(os.path.join(folder, video)) if video else None}
+
+
+def clear_leftovers(folder):
+	"""Remove what broken uploads left in a take's folder; files still being written stay."""
+	with STORING:
+		for name in os.listdir(folder):
+			path = os.path.join(folder, name)
+			if name.startswith("take.") and name.endswith(".part") and path not in ARRIVING:
+				os.remove(path)
 
 
 def list_projects():
@@ -227,12 +280,20 @@ class Handler(BaseHTTPRequestHandler):
 		try:
 			work()
 		except Refused as e:
-			self.close_connection = True  # a refused upload's body is not read
-			self.reply(e.status, {"error": str(e)})
+			self.refuse(e.status, str(e))
 		except Exception as e:  # noqa: BLE001 - one bad request must not stop the server
 			self.log_message("error: %r", e)
-			self.close_connection = True
-			self.reply(500, {"error": "the recorder hit a problem storing that"})
+			if isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT):
+				self.refuse(507, FULL)
+			else:
+				self.refuse(500, "the recorder hit a problem storing that")
+
+	def refuse(self, status, why):
+		self.close_connection = True  # a refused upload's body is not read
+		try:
+			self.reply(status, {"error": why})
+		except OSError:  # whoever asked is gone
+			pass
 
 	def do_GET(self):
 		self.handle_one(self.get)
@@ -268,6 +329,8 @@ class Handler(BaseHTTPRequestHandler):
 			self.reply(200, {"jobs": STUDIO.list_jobs()})
 		elif parts[:2] == ["api", "takes"] and len(parts) == 4:
 			self.reply(200, STUDIO.describe(*parts[2:4]))
+		elif parts[:2] == ["api", "takes"] and len(parts) == 5 and parts[4] == "upload":
+			self.reply(200, upload_state(take_dir(*parts[2:4])))
 		elif parts[:2] == ["api", "takes"] and len(parts) == 5 and parts[4] == "video":
 			self.send_file(STUDIO.video_file(*parts[2:4]))
 		elif parts[:2] == ["api", "takes"] and len(parts) == 6 and parts[4] == "clicks":
@@ -293,15 +356,11 @@ class Handler(BaseHTTPRequestHandler):
 			raise Refused(404, "not found")
 		body = json.loads(self.rfile.read(self.length(4096)).decode("utf-8") or "{}")
 		project = slug(body.get("project"), "unsorted")
-		name = slug(body.get("name"))
-		take = time.strftime("%Y-%m-%d-%H%M%S") + ("-" + name if name else "")
-		folder = take_dir(project, take, must_exist=False)
-		n = 1
-		while os.path.exists(folder):  # two takes in one second
-			n += 1
-			take = time.strftime("%Y-%m-%d-%H%M%S") + "-" + (name + "-" if name else "") + str(n)
-			folder = take_dir(project, take, must_exist=False)
-		os.makedirs(folder)
+		if isinstance(body.get("bytes"), int):  # said before the video is sent, when the answer is sure to be heard
+			if body["bytes"] > MAX_VIDEO:
+				raise Refused(413, "the video is larger than the recorder takes (8 GB)")
+			room_for(storage(), body["bytes"])
+		take = new_take(project, slug(body.get("name")))
 		self.reply(201, {"project": project, "id": take, "path": "takes/%s/%s" % (project, take)})
 
 	def put(self):
@@ -313,8 +372,6 @@ class Handler(BaseHTTPRequestHandler):
 			self.reply(200, {"presses": STUDIO.save_presses(parts[2], parts[3], self.body())})
 			return
 		folder = take_dir(parts[2], parts[3])
-		if os.path.exists(os.path.join(folder, "take.json")):
-			raise Refused(409, "that take is already stored")
 		if parts[4] == "video":
 			self.put_video(folder)
 		else:
@@ -332,40 +389,80 @@ class Handler(BaseHTTPRequestHandler):
 		ext = VIDEO_TYPES.get(self.headers.get("Content-Type", "").split(";")[0].strip().lower())
 		if not ext:
 			raise Refused(415, "not a video the recorder knows")
+		self.not_stored(folder)
 		left = total = self.length(MAX_VIDEO)
-		if shutil.disk_usage(folder).free < total + SPARE:
-			raise Refused(507, "the takes folder is too full for this take")
+		if not total:
+			raise Refused(400, "the video is empty")
+		room_for(folder, total)
+		clear_leftovers(folder)
 		path = os.path.join(folder, "take." + ext)
-		with open(path + ".part", "wb") as f:
-			while left:
-				chunk = self.rfile.read(min(left, 1 << 20))
-				if not chunk:
-					break
-				f.write(chunk)
-				left -= len(chunk)
-		if left:
-			os.remove(path + ".part")
-			raise Refused(400, "the upload stopped early")
-		os.replace(path + ".part", path)
+		part = "%s.%s.part" % (path, uuid.uuid4().hex)  # its own: an earlier try may still be hanging
+		ARRIVING.add(part)
+		try:
+			self.connection.settimeout(STALL)
+			with open(part, "xb") as f:
+				while left:
+					try:
+						chunk = self.rfile.read(min(left, 1 << 20))
+					except OSError:  # cut off, or silent for too long
+						chunk = b""
+					if not chunk:
+						raise Refused(400, "the upload stopped early")
+					f.write(chunk)
+					left -= len(chunk)
+				settle(f)
+			with STORING:
+				self.not_stored(folder)
+				os.replace(part, path)
+		finally:
+			self.connection.settimeout(None)
+			ARRIVING.discard(part)
+			if os.path.exists(part):
+				os.remove(part)
+		settle_folder(folder)
 		self.reply(200, {"video": "take." + ext, "bytes": total})
 
+	def not_stored(self, folder):
+		if os.path.exists(os.path.join(folder, "take.json")):
+			raise Refused(409, "that take is already stored")
+
 	def put_meta(self, folder):
+		"""The page drops its own copy of the take on this answer, so everything is on the disk before it is given."""
 		body = json.loads(self.rfile.read(self.length(MAX_META)).decode("utf-8"))
 		if not isinstance(body, dict):
 			raise Refused(400, "bad take description")
-		video = next((n for n in sorted(os.listdir(folder)) if n.startswith("take.") and n.rsplit(".", 1)[1] in VIDEO_TYPES.values()), None)
+		with STORING:
+			before = read_json(os.path.join(folder, "take.json"))
+			if isinstance(before, dict) and before.get("key") and before["key"] == body.get("key"):  # stored, but the answer was lost
+				body = before
+				if "midi_events" not in body:  # stored by an older recorder
+					body["midi_events"] = len((read_json(os.path.join(folder, "take.midi.json")) or {}).get("events", []))
+			else:
+				self.store_meta(folder, body)
+		self.reply(200, self.receipt(body))
+
+	def store_meta(self, folder, body):
+		self.not_stored(folder)
+		video = arrived(folder)
 		if not video:
 			raise Refused(409, "the video has not arrived")
+		size = os.path.getsize(os.path.join(folder, video))
+		if body.get("bytes", size) != size:
+			raise Refused(409, "the video has not arrived whole")
 		midi = body.pop("midi", None) or {}
 		events = [e for e in midi.get("events", []) if isinstance(e, list) and len(e) == 3 and isinstance(e[0], (int, float))]
 		count = write_mid(os.path.join(folder, "take.mid"), events)
 		if events or midi.get("clock"):
 			write_json(os.path.join(folder, "take.midi.json"), {"about": "ms from the start of the video; events are [ms, input, bytes]",
 				"inputs": midi.get("inputs", []), "events": events, "clock": midi.get("clock", {})})
-		body.update({"video": video, "bytes": os.path.getsize(os.path.join(folder, video)), "midi_messages": count,
+		body.update({"video": video, "bytes": size, "midi_messages": count, "midi_events": len(events),
 			"stored": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+		settle_folder(folder)
 		write_json(os.path.join(folder, "take.json"), body)  # last: its presence says the take is whole
-		self.reply(200, {"stored": True, "midi_messages": count})
+		settle_folder(folder)
+
+	def receipt(self, meta):
+		return {"stored": True, "bytes": meta["bytes"], "midi_events": meta["midi_events"], "midi_messages": meta["midi_messages"]}
 
 
 def root_problem():

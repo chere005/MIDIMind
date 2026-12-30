@@ -210,7 +210,7 @@ try:
 	put = "/api/takes/%s/%s" % (made["project"], made["id"])
 	status = s.ask("PUT", put + "/video", video, headers={"Content-Type": "video/webm"})[0]
 	stored = s.send("PUT", put + "/meta", {"seconds": 3, "midi": {"events": [[100, "a", [176, 31, 127]]]}})[1]
-	check("a take can still be recorded", status == 200 and stored == {"stored": True, "midi_messages": 1} and s.get(put)["facts"]["midi_messages"] == 1, (made, status, stored))
+	check("a take can still be recorded", status == 200 and stored == {"stored": True, "bytes": len(video), "midi_events": 1, "midi_messages": 1} and s.get(put)["facts"]["midi_messages"] == 1, (made, status, stored))
 	job = s.send("POST", base + "/renders", {"params": {"foot.hover_height": 71}})[1]
 	s.wait(job["id"], states=("running",))
 	log = s.output()

@@ -9,8 +9,8 @@ What cannot pass the flag (os.system and the like) is refused, and so is what wo
 this test: other names for these modules and functions, and code made while running. It reads the code
 and runs none of it.
 
-It cannot see libraries that start processes themselves (Playwright in studio_test.py and browser_test.py,
-and whatever build123d or Blender do), so those two tests belong on a Mac. Nor can it see code in a string
+It cannot see libraries that start processes themselves (Playwright in studio_test.py, browser_test.py and
+loss_test.py, and whatever build123d or Blender do), so those tests belong on a Mac. Nor can it see code in a string
 that is put together or kept in a variable first, in an f-string, or that is a single statement; a module
 reached through another one's attributes or sys.modules; C functions called through ctypes; or programs
 in other languages.

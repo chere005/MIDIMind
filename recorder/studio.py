@@ -68,10 +68,39 @@ def read_json(path):
 		return None
 
 
+def settle_fd(fd):
+	try:
+		import fcntl
+		fcntl.fcntl(fd, fcntl.F_FULLFSYNC)  # macOS: fsync alone stops at the drive's own memory
+	except (ImportError, AttributeError, OSError):
+		os.fsync(fd)
+
+
+def settle(f):
+	"""Wait until what was written to f is on the disk itself, where a power cut cannot take it."""
+	f.flush()
+	settle_fd(f.fileno())
+
+
+def settle_folder(path):
+	"""The same for the names in a folder, where the system can do that."""
+	try:
+		fd = os.open(path, os.O_RDONLY)
+	except OSError:  # Windows
+		return
+	try:
+		settle_fd(fd)
+	except OSError:
+		pass
+	finally:
+		os.close(fd)
+
+
 def write_json(path, value):
 	with open(path + ".part", "w", encoding="utf-8") as f:
 		json.dump(value, f, indent="\t")
 		f.write("\n")
+		settle(f)
 	os.replace(path + ".part", path)
 
 
